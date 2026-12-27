@@ -24,10 +24,10 @@ class VortexPreferences(context: Context) {
 
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun getGeminiApiKey(): String = prefs.getString(KEY_GEMINI_API, "").orEmpty().trim()
+    fun getOpenRouterApiKey(): String = prefs.getString(KEY_OPENROUTER_API, "").orEmpty().trim()
 
-    fun setGeminiApiKey(key: String): Boolean {
-        return prefs.edit().putString(KEY_GEMINI_API, key.trim()).commit()
+    fun setOpenRouterApiKey(key: String): Boolean {
+        return prefs.edit().putString(KEY_OPENROUTER_API, key.trim()).commit()
     }
 
     fun getGitHubToken(): String = prefs.getString(KEY_GITHUB_TOKEN, "").orEmpty().trim()
@@ -42,9 +42,9 @@ class VortexPreferences(context: Context) {
         return prefs.edit().putString(KEY_GITHUB_OWNER, owner.trim().removePrefix("@")).commit()
     }
 
-    fun saveCredentials(geminiKey: String, githubToken: String, githubOwner: String): Boolean {
+    fun saveCredentials(openRouterKey: String, githubToken: String, githubOwner: String): Boolean {
         return prefs.edit()
-            .putString(KEY_GEMINI_API, geminiKey.trim())
+            .putString(KEY_OPENROUTER_API, openRouterKey.trim())
             .putString(KEY_GITHUB_TOKEN, githubToken.trim())
             .putString(KEY_GITHUB_OWNER, githubOwner.trim().removePrefix("@"))
             .commit()
@@ -90,6 +90,11 @@ class VortexPreferences(context: Context) {
         prefs.edit().putString(KEY_MODEL_PRIORITY_ORDER, arr.toString()).apply()
     }
 
+    fun resetModelPriorityOrder(): List<String> {
+        setModelPriorityOrder(VortexDefaults.availableModels)
+        return VortexDefaults.availableModels
+    }
+
     fun isFallbackEnabled(): Boolean = prefs.getBoolean(KEY_FALLBACK_ENABLED, true)
 
     fun setFallbackEnabled(enabled: Boolean) {
@@ -117,69 +122,87 @@ class VortexPreferences(context: Context) {
         prefs.edit().putString(KEY_TIMEOUT_MODE, mode.name).apply()
     }
 
+    fun getSelectedMode(): BuildMode {
+        return BuildMode.fromPersistedName(prefs.getString(KEY_SELECTED_MODE, BuildMode.ANDROID_APP.name))
+    }
+
+    fun setSelectedMode(mode: BuildMode) {
+        prefs.edit().putString(KEY_SELECTED_MODE, mode.name).apply()
+    }
+
     fun getGradientTheme(): GradientThemeConfig {
-        val left = VortexDefaults.normalizeHex(
-            prefs.getString(KEY_GRADIENT_PRIMARY, VortexDefaults.DEFAULT_LEFT_HEX),
-            VortexDefaults.DEFAULT_LEFT_HEX
-        )
-        val right = VortexDefaults.normalizeHex(
-            prefs.getString(KEY_GRADIENT_SECONDARY, VortexDefaults.DEFAULT_RIGHT_HEX),
-            VortexDefaults.DEFAULT_RIGHT_HEX
-        )
-        return GradientThemeConfig(primaryHex = left, secondaryHex = right)
+        val presetId = prefs.getString(KEY_THEME_PRESET_ID, null)
+        return GradientThemeConfig.presets.firstOrNull { it.presetId == presetId }
+            ?: GradientThemeConfig()
     }
 
-    fun setGradientTheme(primaryHex: String, secondaryHex: String): GradientThemeConfig {
-        val left = VortexDefaults.normalizeHex(primaryHex, VortexDefaults.DEFAULT_LEFT_HEX)
-        val right = VortexDefaults.normalizeHex(secondaryHex, VortexDefaults.DEFAULT_RIGHT_HEX)
-        prefs.edit()
-            .putString(KEY_GRADIENT_PRIMARY, left)
-            .putString(KEY_GRADIENT_SECONDARY, right)
-            .commit()
-        return GradientThemeConfig(primaryHex = left, secondaryHex = right)
+    fun setGradientTheme(config: GradientThemeConfig) {
+        prefs.edit().putString(KEY_THEME_PRESET_ID, config.presetId).apply()
     }
 
-    fun loadWorkspaceConfig(): WorkspaceBuildConfig {
+    fun getWorkspaceConfig(): WorkspaceBuildConfig {
         val raw = prefs.getString(KEY_WORKSPACE_CONFIG, null) ?: return WorkspaceBuildConfig()
         return try {
-            parseWorkspaceConfig(JSONObject(raw))
+            val obj = JSONObject(raw)
+            val mcVersion = obj.optString("minecraftVersion", "1.21.4").ifBlank { "1.21.4" }
+            val javaName = obj.optString("selectedJavaRuntime", MinecraftJavaMapper.javaRuntimeForVersion(mcVersion).name)
+            WorkspaceBuildConfig(
+                pluginPlatform = PluginPlatform.entries.firstOrNull { it.name == obj.optString("pluginPlatform") } ?: PluginPlatform.PAPER,
+                modLoader = ModLoader.entries.firstOrNull { it.name == obj.optString("modLoader") } ?: ModLoader.FABRIC,
+                scriptRuntime = ScriptRuntime.entries.firstOrNull { it.name == obj.optString("scriptRuntime") } ?: ScriptRuntime.PYTHON,
+                minecraftVersion = mcVersion,
+                selectedJavaRuntime = JavaRuntime.entries.firstOrNull { it.name == javaName } ?: MinecraftJavaMapper.javaRuntimeForVersion(mcVersion),
+                universalMode = obj.optBoolean("universalMode", false),
+                godotGamePreset = GodotGamePreset.entries.firstOrNull { it.name == obj.optString("godotGamePreset") } ?: GodotGamePreset.ACTION_3D,
+                godotGraphicsTier = GodotGraphicsTier.entries.firstOrNull { it.name == obj.optString("godotGraphicsTier") } ?: GodotGraphicsTier.BALANCED,
+                godotRealismPreset = GodotRealismPreset.entries.firstOrNull { it.name == obj.optString("godotRealismPreset") } ?: GodotRealismPreset.STYLIZED
+            )
         } catch (_: Exception) {
             WorkspaceBuildConfig()
         }
     }
 
-    fun saveWorkspaceConfig(config: WorkspaceBuildConfig) {
-        prefs.edit().putString(KEY_WORKSPACE_CONFIG, serializeWorkspaceConfig(config).toString()).apply()
+    fun setWorkspaceConfig(config: WorkspaceBuildConfig) {
+        val obj = JSONObject().apply {
+            put("pluginPlatform", config.pluginPlatform.name)
+            put("modLoader", config.modLoader.name)
+            put("scriptRuntime", config.scriptRuntime.name)
+            put("minecraftVersion", config.minecraftVersion)
+            put("selectedJavaRuntime", config.selectedJavaRuntime.name)
+            put("universalMode", config.universalMode)
+            put("godotGamePreset", config.godotGamePreset.name)
+            put("godotGraphicsTier", config.godotGraphicsTier.name)
+            put("godotRealismPreset", config.godotRealismPreset.name)
+        }
+        prefs.edit().putString(KEY_WORKSPACE_CONFIG, obj.toString()).apply()
     }
 
-    fun loadProjects(): List<VortexProject> {
+    fun getProjects(): List<VortexProject> {
         val raw = prefs.getString(KEY_PROJECTS, null) ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
             buildList(arr.length()) {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
-                    val mode = BuildMode.fromPersistedName(obj.optString("mode"))
-                    val statusName = obj.optString("status", BuildStatus.IDLE.name)
-                    val status = BuildStatus.entries.firstOrNull { it.name == statusName } ?: BuildStatus.IDLE
-                    val wsObj = obj.optJSONObject("workspaceConfig")
                     add(
                         VortexProject(
                             id = obj.optString("id"),
                             name = obj.optString("name"),
-                            mode = mode,
-                            prompt = obj.optString("prompt"),
-                            repoOwner = obj.optString("repoOwner"),
+                            repoName = obj.optString("repoName"),
                             repoFullName = obj.optString("repoFullName"),
-                            repoUrl = obj.optString("repoUrl"),
-                            workflowUrl = obj.optString("workflowUrl"),
-                            status = status,
-                            lastModelUsed = VortexDefaults.sanitizeModel(obj.optString("lastModelUsed")),
+                            mode = BuildMode.fromPersistedName(obj.optString("mode")),
+                            prompt = obj.optString("prompt"),
+                            status = BuildStatus.entries.firstOrNull { it.name == obj.optString("status") } ?: BuildStatus.IDLE,
+                            modelUsed = VortexDefaults.sanitizeModel(obj.optString("modelUsed")),
+                            lastCommitUrl = obj.optString("lastCommitUrl"),
+                            lastWorkflowUrl = obj.optString("lastWorkflowUrl"),
+                            lastWorkflowRunId = obj.optLong("lastWorkflowRunId", 0L),
+                            summary = obj.optString("summary"),
+                            errorMessage = obj.optString("errorMessage"),
                             filesCount = obj.optInt("filesCount", 0),
-                            lastError = obj.optString("lastError"),
-                            updatedAtMs = obj.optLong("updatedAtMs", System.currentTimeMillis()),
-                            workspaceConfig = if (wsObj != null) parseWorkspaceConfig(wsObj) else WorkspaceBuildConfig(),
-                            generatedSummary = obj.optString("generatedSummary")
+                            updatedAt = obj.optString("updatedAt"),
+                            apkCachedPath = obj.optString("apkCachedPath"),
+                            releaseTag = obj.optString("releaseTag")
                         )
                     )
                 }
@@ -196,78 +219,30 @@ class VortexPreferences(context: Context) {
                 JSONObject().apply {
                     put("id", p.id)
                     put("name", p.name)
+                    put("repoName", p.repoName)
+                    put("repoFullName", p.repoFullName)
                     put("mode", p.mode.name)
                     put("prompt", p.prompt)
-                    put("repoOwner", p.repoOwner)
-                    put("repoFullName", p.repoFullName)
-                    put("repoUrl", p.repoUrl)
-                    put("workflowUrl", p.workflowUrl)
                     put("status", p.status.name)
-                    put("lastModelUsed", VortexDefaults.sanitizeModel(p.lastModelUsed))
+                    put("modelUsed", VortexDefaults.sanitizeModel(p.modelUsed))
+                    put("lastCommitUrl", p.lastCommitUrl)
+                    put("lastWorkflowUrl", p.lastWorkflowUrl)
+                    put("lastWorkflowRunId", p.lastWorkflowRunId)
+                    put("summary", p.summary)
+                    put("errorMessage", p.errorMessage)
                     put("filesCount", p.filesCount)
-                    put("lastError", p.lastError)
-                    put("updatedAtMs", p.updatedAtMs)
-                    put("workspaceConfig", serializeWorkspaceConfig(p.workspaceConfig))
-                    put("generatedSummary", p.generatedSummary)
+                    put("updatedAt", p.updatedAt)
+                    put("apkCachedPath", p.apkCachedPath)
+                    put("releaseTag", p.releaseTag)
                 }
             )
         }
         prefs.edit().putString(KEY_PROJECTS, arr.toString()).apply()
     }
 
-    private fun serializeWorkspaceConfig(config: WorkspaceBuildConfig): JSONObject {
-        return JSONObject().apply {
-            put("pluginPlatform", config.pluginPlatform.name)
-            put("modLoader", config.modLoader.name)
-            put("selectedJavaRuntime", config.selectedJavaRuntime.version)
-            put("minecraftVersion", config.minecraftVersion)
-            put("universalMode", config.universalMode)
-            put("scriptRuntime", config.scriptRuntime.name)
-            put("godotPreset", config.godotPreset.name)
-            put("godotGraphicsTier", config.godotGraphicsTier.name)
-            val presetsArr = JSONArray()
-            config.godotRealismPresets.forEach { presetsArr.put(it.name) }
-            put("godotRealismPresets", presetsArr)
-        }
-    }
-
-    private fun parseWorkspaceConfig(obj: JSONObject): WorkspaceBuildConfig {
-        val pluginName = obj.optString("pluginPlatform", PluginPlatform.PAPER.name)
-        val modName = obj.optString("modLoader", ModLoader.FABRIC.name)
-        val javaRuntime = JavaRuntime.fromVersion(obj.optString("selectedJavaRuntime", JavaRuntime.JAVA_21.version))
-        val mcVersion = obj.optString("minecraftVersion", javaRuntime.minecraftVersions.first())
-            .ifBlank { MinecraftJavaMapper.versionsForJava(javaRuntime).first() }
-        val universalMode = obj.optBoolean("universalMode", false)
-        val scriptName = obj.optString("scriptRuntime", ScriptRuntime.PYTHON.name)
-        val godotPresetName = obj.optString("godotPreset", GodotGamePreset.FPS_ARENA.name)
-        val godotTierName = obj.optString("godotGraphicsTier", GodotGraphicsTier.BALANCED_PBR.name)
-        val realismArr = obj.optJSONArray("godotRealismPresets")
-        val realismSet = if (realismArr != null) {
-            buildSet {
-                for (i in 0 until realismArr.length()) {
-                    val name = realismArr.optString(i)
-                    GodotRealismPreset.entries.firstOrNull { it.name == name }?.let { add(it) }
-                }
-            }
-        } else {
-            setOf(GodotRealismPreset.PBR_MATERIALS, GodotRealismPreset.REALTIME_SHADOWS, GodotRealismPreset.PARTICLE_FX)
-        }
-        return WorkspaceBuildConfig(
-            pluginPlatform = PluginPlatform.entries.firstOrNull { it.name == pluginName } ?: PluginPlatform.PAPER,
-            modLoader = ModLoader.entries.firstOrNull { it.name == modName } ?: ModLoader.FABRIC,
-            selectedJavaRuntime = javaRuntime,
-            minecraftVersion = mcVersion,
-            universalMode = universalMode,
-            scriptRuntime = ScriptRuntime.entries.firstOrNull { it.name == scriptName } ?: ScriptRuntime.PYTHON,
-            godotPreset = GodotGamePreset.entries.firstOrNull { it.name == godotPresetName } ?: GodotGamePreset.FPS_ARENA,
-            godotGraphicsTier = GodotGraphicsTier.entries.firstOrNull { it.name == godotTierName } ?: GodotGraphicsTier.BALANCED_PBR,
-            godotRealismPresets = realismSet
-        )
-    }
-
     companion object {
         private const val PREFS_NAME = "vortex_studio_prefs"
-        private const val KEY_GEMINI_API = "gemini_api_key"
+        private const val KEY_OPENROUTER_API = "openrouter_api_key"
         private const val KEY_GITHUB_TOKEN = "github_token"
         private const val KEY_GITHUB_OWNER = "github_owner"
         private const val KEY_ACTIVE_MODEL = "active_model"
@@ -276,9 +251,9 @@ class VortexPreferences(context: Context) {
         private const val KEY_AUTO_FIX_ENABLED = "auto_fix_enabled"
         private const val KEY_SFX_ENABLED = "sfx_enabled"
         private const val KEY_TIMEOUT_MODE = "timeout_mode"
-        private const val KEY_GRADIENT_PRIMARY = "gradient_primary_hex"
-        private const val KEY_GRADIENT_SECONDARY = "gradient_secondary_hex"
+        private const val KEY_SELECTED_MODE = "selected_mode"
+        private const val KEY_THEME_PRESET_ID = "theme_preset_id"
         private const val KEY_WORKSPACE_CONFIG = "workspace_config"
-        private const val KEY_PROJECTS = "saved_projects"
+        private const val KEY_PROJECTS = "vortex_projects"
     }
 }
