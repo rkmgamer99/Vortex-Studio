@@ -1,7 +1,9 @@
 package com.vortexstudio.ai.data
 
 import com.vortexstudio.ai.model.BuildMode
+import com.vortexstudio.ai.model.MinecraftJavaMapper
 import com.vortexstudio.ai.model.VortexDefaults
+import com.vortexstudio.ai.model.WorkspaceBuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -64,6 +66,7 @@ class GeminiClient(
         mode: BuildMode,
         repoName: String,
         prompt: String,
+        workspaceConfig: WorkspaceBuildConfig = WorkspaceBuildConfig(),
         isAutoFix: Boolean = false,
         errorContext: String = "",
         modelPriorityOrder: List<String> = VortexDefaults.availableModels,
@@ -79,9 +82,9 @@ class GeminiClient(
         }
 
         val instructionText = if (isAutoFix) {
-            buildAutoFixPrompt(mode, repoName, prompt, errorContext)
+            buildAutoFixPrompt(mode, repoName, prompt, errorContext, workspaceConfig)
         } else {
-            buildArchitectPrompt(mode, repoName, prompt)
+            buildArchitectPrompt(mode, repoName, prompt, workspaceConfig)
         }
 
         val attempted = mutableListOf<String>()
@@ -123,8 +126,8 @@ class GeminiClient(
                         val nextModel = queue[idx + 1]
                         switches++
                         onModelSwitch(model, nextModel, reason)
-                    } else {
-                        return@withContext lastFailure
+                    } else if (!autoFallbackEnabled || isAuthFailure) {
+                        break
                     }
                 }
             }
@@ -142,112 +145,62 @@ class GeminiClient(
         val start = System.currentTimeMillis()
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
         val payload = JSONObject().apply {
-            put(
-                "contents",
-                JSONArray().put(
-                    JSONObject().apply {
-                        put("role", "user")
-                        put(
-                            "parts",
-                            JSONArray().put(JSONObject().put("text", instructionText))
-                        )
-                    }
-                )
-            )
-            put(
-                "generationConfig",
-                JSONObject().apply {
-                    put("temperature", 0.25)
-                    put("maxOutputTokens", 8192)
-                }
-            )
+            put("contents", JSONArray().apply {
+                put(JSONObject().apply {
+                    put("role", "user")
+                    put("parts", JSONArray().apply {
+                        put(JSONObject().apply {
+                            put("text", instructionText)
+                        })
+                    })
+                })
+            })
+            put("generationConfig", JSONObject().apply {
+                put("temperature", 0.25)
+                put("responseMimeType", "application/json")
+            })
         }
 
-        val mediaType = "application/json; charset=utf-8".toMediaType()
-        val request = Request.Builder()
-            .url(url)
-            .post(payload.toString().toRequestBody(mediaType))
-            .build()
+        val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val request = Request.Builder().url(url).post(body).build()
 
         return try {
             clientForTimeout(timeoutSeconds).newCall(request).execute().use { response ->
                 val latency = System.currentTimeMillis() - start
-                val rawBody = response.body?.string().orEmpty()
+                val raw = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    val apiError = extractGeminiError(rawBody).ifBlank { "HTTP ${response.code}" }
-                    return ApiResult.Failure(
-                        code = response.code,
-                        message = apiError,
-                        modelAttempted = model,
-                        isTimeout = response.code == 408 || response.code == 504
-                    )
+                    val errMsg = extractApiErrorMessage(raw).ifBlank { "HTTP ${response.code}" }
+                    return ApiResult.Failure(response.code, errMsg, model)
                 }
-                val text = extractCandidateText(rawBody)
+                val text = extractCandidateText(raw)
                 if (text.isBlank()) {
-                    return ApiResult.Failure(
-                        code = 502,
-                        message = "Empty response payload from $model",
-                        modelAttempted = model
-                    )
+                    return ApiResult.Failure(response.code, "Empty response from $model", model)
                 }
-                ApiResult.Success(
-                    modelUsed = model,
-                    content = text,
-                    latencyMs = latency,
-                    timeoutSeconds = timeoutSeconds
-                )
+                ApiResult.Success(modelUsed = model, content = text, latencyMs = latency)
             }
         } catch (e: SocketTimeoutException) {
-            ApiResult.Failure(
-                code = 408,
-                message = e.message ?: "Socket timeout after ${timeoutSeconds}s",
-                modelAttempted = model,
-                isTimeout = true
-            )
+            ApiResult.Failure(-1, "Timed out after ${timeoutSeconds}s", model, isTimeout = true)
         } catch (e: InterruptedIOException) {
-            ApiResult.Failure(
-                code = 408,
-                message = e.message ?: "Request timed out after ${timeoutSeconds}s",
-                modelAttempted = model,
-                isTimeout = true
-            )
+            ApiResult.Failure(-1, "Request interrupted / timed out (${e.message ?: "timeout"})", model, isTimeout = true)
         } catch (e: IOException) {
-            ApiResult.Failure(
-                code = -1,
-                message = e.message ?: "Network I/O error",
-                modelAttempted = model
-            )
+            ApiResult.Failure(-1, e.message ?: "Network error", model)
         } catch (e: Exception) {
-            ApiResult.Failure(
-                code = -2,
-                message = e.message ?: "Unexpected Gemini engine error",
-                modelAttempted = model
-            )
+            ApiResult.Failure(-1, e.message ?: "Unexpected error", model)
         }
     }
 
     private fun isFallbackTrigger(failure: ApiResult.Failure): Boolean {
         if (failure.isTimeout) return true
-        if (failure.code in VortexDefaults.fallbackTriggerCodes) return true
-        if (failure.code <= 0) return true
-        val lower = failure.message.lowercase()
-        return "quota" in lower ||
-            "rate" in lower ||
-            "overload" in lower ||
-            "unavailable" in lower ||
-            "resource_exhausted" in lower ||
-            "not found" in lower
+        return failure.code in setOf(404, 408, 429, 500, 502, 503, 504, -1)
     }
 
     private fun formatFailureReason(failure: ApiResult.Failure, timeoutSeconds: Long): String {
-        return when {
-            failure.code == 429 -> "HTTP 429 Quota/Rate-Limit (${failure.message.take(72)})"
-            failure.code == 503 -> "HTTP 503 Overloaded/Unavailable (${failure.message.take(72)})"
-            failure.isTimeout -> "Timeout after ${timeoutSeconds}s"
-            failure.code in listOf(500, 502, 504) -> "HTTP ${failure.code} Server Error"
-            failure.code == 404 -> "HTTP 404 Model Not Found"
-            failure.code > 0 -> "HTTP ${failure.code}: ${failure.message.take(72)}"
-            else -> failure.message.take(80)
+        return if (failure.isTimeout) {
+            "Timeout (${timeoutSeconds}s)"
+        } else if (failure.code > 0) {
+            "HTTP ${failure.code}: ${failure.message}"
+        } else {
+            failure.message
         }
     }
 
@@ -256,14 +209,11 @@ class GeminiClient(
             val root = JSONObject(rawJson)
             val candidates = root.optJSONArray("candidates") ?: return ""
             if (candidates.length() == 0) return ""
-            val content = candidates.optJSONObject(0)?.optJSONObject("content") ?: return ""
+            val content = candidates.getJSONObject(0).optJSONObject("content") ?: return ""
             val parts = content.optJSONArray("parts") ?: return ""
             buildString {
                 for (i in 0 until parts.length()) {
-                    val partText = parts.optJSONObject(i)?.optString("text").orEmpty()
-                    if (partText.isNotEmpty()) {
-                        append(partText)
-                    }
+                    append(parts.getJSONObject(i).optString("text", ""))
                 }
             }.trim()
         } catch (_: Exception) {
@@ -271,69 +221,154 @@ class GeminiClient(
         }
     }
 
-    private fun extractGeminiError(rawJson: String): String {
+    private fun extractApiErrorMessage(rawJson: String): String {
         return try {
-            val err = JSONObject(rawJson).optJSONObject("error") ?: return ""
-            val status = err.optString("status")
-            val message = err.optString("message")
-            listOf(status, message).filter { it.isNotBlank() }.joinToString(": ")
+            val root = JSONObject(rawJson)
+            root.optJSONObject("error")?.optString("message").orEmpty()
         } catch (_: Exception) {
-            ""
+            rawJson.take(180)
         }
     }
 
-    private fun buildArchitectPrompt(mode: BuildMode, repoName: String, userPrompt: String): String {
-        val signingDirective = ProjectTemplateGenerator.buildSigningPromptDirective(mode, repoName)
+    private fun buildArchitectPrompt(
+        mode: BuildMode,
+        repoName: String,
+        prompt: String,
+        config: WorkspaceBuildConfig
+    ): String {
+        val signingDirective = ProjectTemplateGenerator.buildSigningPromptDirective(mode, repoName, config)
+        val modeInstructions = buildModeInstructions(mode, repoName, config)
+
         return """
-            You are Vortex Studio Autonomous Build Architect.
-            Target Mode: ${mode.label} (${mode.targetTag})
-            Repository Name: $repoName
-            Timeout Window: ${mode.timeoutLabel}
+You are Vortex Studio Autonomous Software & Game Architect.
+Generate a complete, compilable, production-ready repository for "$repoName".
 
-            $signingDirective
+WORKSPACE MODE: ${mode.label}
+$modeInstructions
 
-            USER SPECIFICATION:
-            $userPrompt
+$signingDirective
 
-            OUTPUT REQUIREMENT:
-            Return a valid JSON object ONLY with schema:
-            {
-              "summary": "concise build summary",
-              "files": [
-                { "path": "relative/path", "content": "complete file content" }
-              ]
-            }
+USER SPECIFICATION:
+$prompt
+
+STRICT OUTPUT FORMAT:
+Return ONLY a single valid JSON object (no markdown fences, no commentary) matching:
+{
+  "summary": "Concise summary of generated architecture and files",
+  "files": [
+    {
+      "path": "relative/path/to/file",
+      "content": "complete file content"
+    }
+  ]
+}
+
+REQUIREMENTS:
+- Every file must be complete and compilable with zero TODOs or placeholders.
+- Include .github/workflows/build.yml matching the target mode and toolchain.
         """.trimIndent()
     }
 
     private fun buildAutoFixPrompt(
         mode: BuildMode,
         repoName: String,
-        userPrompt: String,
-        errorContext: String
+        prompt: String,
+        errorContext: String,
+        config: WorkspaceBuildConfig
     ): String {
-        val signingDirective = ProjectTemplateGenerator.buildSigningPromptDirective(mode, repoName)
+        val modeInstructions = buildModeInstructions(mode, repoName, config)
         return """
-            You are Vortex Studio Autonomous Auto-Fix Engine.
-            Target Mode: ${mode.label} (${mode.targetTag})
-            Repository Name: $repoName
+You are Vortex Studio Autonomous Build Repair Engineer.
+Fix all build/compile/export failures for repository "$repoName" in mode ${mode.label}.
 
-            PREVIOUS FAILURE CONTEXT:
-            $errorContext
+$modeInstructions
 
-            $signingDirective
+ORIGINAL USER SPECIFICATION:
+$prompt
 
-            ORIGINAL USER SPECIFICATION:
-            $userPrompt
+FAILED BUILD / ERROR CONTEXT:
+$errorContext
 
-            OUTPUT REQUIREMENT:
-            Fix the root cause and return a valid JSON object ONLY with schema:
-            {
-              "summary": "concise fix summary",
-              "files": [
-                { "path": "relative/path", "content": "complete fixed file content" }
-              ]
-            }
+STRICT OUTPUT FORMAT:
+Return ONLY a single valid JSON object (no markdown fences) matching:
+{
+  "summary": "Summary of fixes applied",
+  "files": [
+    {
+      "path": "relative/path/to/file",
+      "content": "complete repaired file content"
+    }
+  ]
+}
         """.trimIndent()
+    }
+
+    private fun buildModeInstructions(
+        mode: BuildMode,
+        repoName: String,
+        config: WorkspaceBuildConfig
+    ): String {
+        val toolchain = MinecraftJavaMapper.resolveToolchain(config.minecraftVersion)
+        val pkgSuffix = ProjectTemplateGenerator.sanitizePackageSuffix(repoName)
+
+        return when (mode) {
+            BuildMode.PLUGIN -> """
+                MINECRAFT PLUGIN SPECIFICATION:
+                - Platform: ${config.pluginPlatform.label} (${config.pluginPlatform.apiSlug})
+                - Target Minecraft Version: ${config.minecraftVersion}
+                - Java & Gradle Toolchain: Java ${toolchain.javaVersion}, Gradle ${toolchain.gradleVersion} (${toolchain.compatibilityNote})
+                - Include build.gradle.kts with JavaToolchainLanguageVersion.of(${toolchain.javaVersion}), settings.gradle.kts, src/main/resources/plugin.yml, src/main/resources/config.yml, and complete Java/Kotlin plugin classes (main plugin class, commands, tab completers, event listeners).
+            """.trimIndent()
+
+            BuildMode.MOD -> """
+                MINECRAFT MOD SPECIFICATION:
+                - Mod Loader: ${config.modLoader.label}
+                - Target Minecraft Version: ${config.minecraftVersion}
+                - Java & Gradle Toolchain: Java ${toolchain.javaVersion}, Gradle ${toolchain.gradleVersion} (${toolchain.compatibilityNote})
+                - Include build.gradle (or build.gradle.kts), gradle.properties, settings.gradle, proper loader metadata (fabric.mod.json for Fabric, META-INF/mods.toml for Forge, or META-INF/neoforge.mods.toml for NeoForge), mod entrypoint, registries, blocks/items/events, and assets/lang JSON.
+            """.trimIndent()
+
+            BuildMode.ANDROID_APP -> """
+                ANDROID APP SPECIFICATION:
+                - Language/UI: Kotlin + Jetpack Compose Material 3 (compileSdk 35, minSdk 24, targetSdk 35).
+                - Fixed applicationId: "com.vortexstudio.$pkgSuffix".
+                - Include settings.gradle.kts, build.gradle.kts, app/build.gradle.kts, gradle.properties, AndroidManifest.xml, MainActivity.kt, theme/screens/ViewModel, and proguard-rules.pro.
+            """.trimIndent()
+
+            BuildMode.GODOT_GAME -> {
+                val realismList = if (config.godotRealismPresets.isEmpty()) {
+                    "Standard Mobile Lighting"
+                } else {
+                    config.godotRealismPresets.joinToString(", ") { it.label }
+                }
+                """
+                GODOT 4.3 COMPLETE TEXT-BASED GAME PROJECT SPECIFICATION:
+                - Game Preset: ${config.godotPreset.label}
+                - Graphics Quality Tier: ${config.godotGraphicsTier.label} (${config.godotGraphicsTier.description})
+                - Enabled Realism Presets: $realismList
+                - Target Android Package: "com.vortexstudio.$pkgSuffix"
+                - MANDATORY TEXT-BASED GODOT 4 FILES (zero external binary .glb/.png/.ogg files so it exports cleanly headlessly):
+                  1) project.godot (config_version=5, Mobile/GLES3 settings matching ${config.godotGraphicsTier.shortLabel} tier, render scale ${config.godotGraphicsTier.renderScale}, input actions, autoloads).
+                  2) .tscn scene files: main world scene (scenes/main.tscn), player/vehicle scene, offline AI bot scene, and CanvasLayer mobile HUD/controls scene.
+                  3) .gd GDScript 2.0 files: player/vehicle controller, offline AI bot controller (waypoints/steering/state machine), procedural mesh & terrain/track builder (BoxMesh, CylinderMesh, SphereMesh, PlaneMesh, SurfaceTool, StandardMaterial3D, FastNoiseLite/NoiseTexture2D), and GraphicsManager.gd implementing ${config.godotGraphicsTier.shortLabel} tier toggles + enabled realism presets ($realismList: WorldEnvironment, Sky/HDRI procedural sky, Soft Shadows on DirectionalLight3D, Volumetric Fog, GPUParticles3D, Planar Reflection shader/subviewport if enabled, ACES/AgX Color Grading).
+                  4) Mobile touch controls: on-screen TouchScreenButton / virtual joystick & action buttons scaled for portrait/landscape phones.
+                  5) export_presets.cfg with [preset.0] named "Android" configured for headless APK export.
+                """.trimIndent()
+            }
+
+            BuildMode.SCRIPT -> """
+                SCRIPT & AUTOMATION SPECIFICATION:
+                - Primary Runtime: ${config.scriptRuntime.label}
+                - Include main entrypoint script, modular helper modules, dependency manifest (requirements.txt / package.json if applicable), automated verification tests, sample config, and README.md.
+            """.trimIndent()
+
+            BuildMode.MY_EDITION -> """
+                MY EDITION (CUSTOM MINECRAFT JAVA LAUNCHER) SPECIFICATION:
+                - Build a custom Minecraft Java Edition Android Launcher app in Kotlin + Jetpack Compose Material 3.
+                - Target Minecraft Version Support: ${config.minecraftVersion} (Java ${toolchain.javaVersion} runtime profile).
+                - Fixed applicationId: "com.vortexstudio.$pkgSuffix".
+                - Include version/manifest manager, modpack & profile editor, Java runtime config screen, offline/Microsoft auth flow scaffolding, launch preflight checks, settings.gradle.kts, build.gradle.kts, app/build.gradle.kts, AndroidManifest.xml, and MainActivity.kt.
+            """.trimIndent()
+        }
     }
 }
