@@ -16,7 +16,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.vortexstudio.ai.model.GradientThemeConfig
-import com.vortexstudio.ai.model.VortexDefaults
 
 @Immutable
 data class VortexAccentColors(
@@ -34,20 +33,33 @@ val LocalVortexAccents = staticCompositionLocalOf {
         primary = p,
         secondary = s,
         gradientBrush = Brush.linearGradient(listOf(p, s)),
-        borderBrush = Brush.linearGradient(listOf(p.copy(alpha = 0.65f), s.copy(alpha = 0.65f))),
-        softGlowBrush = Brush.linearGradient(listOf(p.copy(alpha = 0.16f), s.copy(alpha = 0.16f)))
+        borderBrush = Brush.linearGradient(
+            listOf(
+                p.copy(alpha = 0.78f),
+                Color.White.copy(alpha = 0.28f),
+                s.copy(alpha = 0.78f)
+            )
+        ),
+        softGlowBrush = Brush.linearGradient(
+            listOf(
+                p.copy(alpha = 0.22f),
+                s.copy(alpha = 0.18f)
+            )
+        )
     )
 }
 
 object VortexPalette {
-    val VoidBg = Color(0xFF070914)
-    val SurfaceDeep = Color(0xFF0D1120)
-    val GlassCard = Color(0xB812182B)
-    val GlassCardStrong = Color(0xDC101627)
-    val GlassBorderSubtle = Color(0x28FFFFFF)
-    val TextPrimary = Color(0xFFF1F5FF)
-    val TextSecondary = Color(0xFFA6B2CC)
-    val TextMuted = Color(0xFF6B7894)
+    val VoidBg = Color(0xFF050812)
+    val SurfaceDeep = Color(0xFF0A1020)
+    val GlassCard = Color(0xC210182E)
+    val GlassCardStrong = Color(0xE60C1224)
+    val GlassBorderSubtle = Color(0x36FFFFFF)
+    val GlassSurfaceTop = Color(0xCC17213B)
+    val GlassSurfaceBottom = Color(0xC20B1122)
+    val TextPrimary = Color(0xFFF4F8FF)
+    val TextSecondary = Color(0xFFAEBBD6)
+    val TextMuted = Color(0xFF7281A0)
 
     val LogOk = Color(0xFF34D399)
     val LogInfo = Color(0xFF60A5FA)
@@ -60,15 +72,16 @@ object VortexPalette {
 private val VortexTypography = Typography(
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.ExtraBold,
         fontSize = 20.sp,
-        letterSpacing = (-0.2).sp,
+        letterSpacing = (-0.25).sp,
         color = VortexPalette.TextPrimary
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
+        fontSize = 15.5.sp,
+        letterSpacing = 0.1.sp,
         color = VortexPalette.TextPrimary
     ),
     bodyMedium = TextStyle(
@@ -82,21 +95,21 @@ private val VortexTypography = Typography(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
-        lineHeight = 16.sp,
+        lineHeight = 16.5.sp,
         color = VortexPalette.TextSecondary
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
-        letterSpacing = 0.3.sp,
+        letterSpacing = 0.35.sp,
         color = VortexPalette.TextPrimary
     ),
     labelSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
         fontSize = 10.5.sp,
-        letterSpacing = 0.4.sp,
+        letterSpacing = 0.45.sp,
         color = VortexPalette.TextSecondary
     )
 )
@@ -113,8 +126,19 @@ fun VortexTheme(
             primary = primary,
             secondary = secondary,
             gradientBrush = Brush.linearGradient(listOf(primary, secondary)),
-            borderBrush = Brush.linearGradient(listOf(primary.copy(alpha = 0.65f), secondary.copy(alpha = 0.65f))),
-            softGlowBrush = Brush.linearGradient(listOf(primary.copy(alpha = 0.16f), secondary.copy(alpha = 0.16f)))
+            borderBrush = Brush.linearGradient(
+                listOf(
+                    primary.copy(alpha = 0.78f),
+                    Color.White.copy(alpha = 0.28f),
+                    secondary.copy(alpha = 0.78f)
+                )
+            ),
+            softGlowBrush = Brush.linearGradient(
+                listOf(
+                    primary.copy(alpha = 0.22f),
+                    secondary.copy(alpha = 0.18f)
+                )
+            )
         )
     }
 
@@ -122,12 +146,16 @@ fun VortexTheme(
         darkColorScheme(
             primary = accents.primary,
             secondary = accents.secondary,
+            tertiary = Color(0xFF7DD3FC),
             background = VortexPalette.VoidBg,
-            surface = VortexPalette.SurfaceDeep,
-            onPrimary = Color(0xFF060A14),
-            onSecondary = Color(0xFF060A14),
+            surface = VortexPalette.GlassCardStrong,
+            surfaceVariant = VortexPalette.GlassCard,
+            onPrimary = Color(0xFF050812),
+            onSecondary = Color(0xFF050812),
             onBackground = VortexPalette.TextPrimary,
-            onSurface = VortexPalette.TextPrimary
+            onSurface = VortexPalette.TextPrimary,
+            onSurfaceVariant = VortexPalette.TextSecondary,
+            outline = VortexPalette.GlassBorderSubtle
         )
     }
 
@@ -140,11 +168,11 @@ fun VortexTheme(
     }
 }
 
-private fun parseHexColor(hex: String, fallback: Color): Color {
+fun parseHexColor(hex: String, fallback: Color): Color {
     return try {
-        val normalized = VortexDefaults.normalizeHex(hex)
+        val normalized = if (hex.startsWith("#")) hex else "#$hex"
         Color(AndroidColor.parseColor(normalized))
-    } catch (_: Exception) {
+    } catch (_: IllegalArgumentException) {
         fallback
     }
 }
