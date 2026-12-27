@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Settings
@@ -31,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +47,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -98,66 +101,83 @@ fun VortexApp(viewModel: VortexViewModel) {
                     VortexTopHeader(
                         activeTab = state.selectedTab,
                         isBuilding = state.isBuilding,
-                        activeModel = state.activeModel
+                        activeModel = state.activeModel,
+                        onModelBadgeClick = { viewModel.selectTab(VortexTab.BUILD) }
                     )
                 },
                 bottomBar = {
                     VortexBottomBar(
                         selectedTab = state.selectedTab,
-                        projectCount = state.projects.size,
-                        onSelectTab = viewModel::selectTab
+                        onTabSelected = viewModel::selectTab
                     )
                 }
             ) { innerPadding ->
                 AnimatedContent(
                     targetState = state.selectedTab,
                     transitionSpec = {
-                        fadeIn(animationSpec = tween(durationMillis = 180)) togetherWith
-                            fadeOut(animationSpec = tween(durationMillis = 140))
+                        fadeIn(tween(180)) togetherWith fadeOut(tween(140))
                     },
-                    label = "vortex_tab_content",
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding)
+                        .padding(innerPadding),
+                    label = "tab_content"
                 ) { tab ->
                     when (tab) {
                         VortexTab.BUILD -> BuildScreen(
                             state = state,
                             onSelectMode = viewModel::selectMode,
+                            onSelectActiveModel = viewModel::selectActiveModel,
+                            onToggleFallback = viewModel::toggleFallback,
+                            onToggleAutoFix = viewModel::toggleAutoFix,
                             onRepoNameChange = viewModel::updateRepoName,
                             onPromptChange = viewModel::updatePrompt,
-                            onClearForm = viewModel::clearBuildForm,
+                            onClearForm = viewModel::clearForm,
+                            onDismissSuccess = viewModel::dismissSuccessBadge,
                             onStartBuild = viewModel::startBuild,
                             onOpenLive = { viewModel.selectTab(VortexTab.LIVE) }
                         )
+
                         VortexTab.PROJECTS -> ProjectsScreen(
                             state = state,
-                            onViewLogs = viewModel::viewProjectLogs,
+                            onViewLogs = viewModel::openProjectLogs,
                             onOpenInBuild = viewModel::openProjectInBuild,
                             onRebuildProject = viewModel::rebuildProject,
                             onDeleteProject = viewModel::deleteProject,
-                            onNotify = viewModel::showBanner
+                            onDownloadApk = { project, reset -> viewModel.downloadProjectApk(project, reset) },
+                            onPauseDownload = viewModel::pauseApkDownload,
+                            onDismissDownload = viewModel::dismissApkDownloadCard,
+                            onInstallApk = viewModel::installApk,
+                            getCachedApk = viewModel::getCachedApkFile,
+                            getPartialBytes = viewModel::getPartialApkBytes,
+                            resolveFullRepo = viewModel::resolveFullRepoName,
+                            formatBytes = viewModel::formatBytes,
+                            onNotify = viewModel::notify
                         )
+
                         VortexTab.LIVE -> LiveScreen(
                             state = state,
                             onFilterChange = viewModel::setLogFilter,
                             onClearProjectFilter = viewModel::clearProjectLogFilter,
                             onToggleFallback = viewModel::toggleFallback,
+                            onToggleAutoFix = viewModel::toggleAutoFix,
                             onCycleTimeout = viewModel::cycleTimeoutMode,
                             onDiagnose = viewModel::runDiagnostics,
                             onClearLogs = viewModel::clearLogs,
-                            onNotify = viewModel::showBanner
+                            onNotify = viewModel::notify
                         )
+
                         VortexTab.SETTINGS -> SettingsScreen(
                             state = state,
                             onSaveCredentials = viewModel::saveCredentials,
-                            onTestGemini = viewModel::testGeminiConnection,
-                            onTestGitHub = viewModel::testGitHubConnection,
+                            onTestGemini = viewModel::testGeminiKey,
+                            onTestGitHub = viewModel::testGitHubToken,
                             onSelectActiveModel = viewModel::selectActiveModel,
-                            onSelectFallbackModel = viewModel::selectFallbackModel,
                             onToggleFallback = viewModel::toggleFallback,
+                            onToggleAutoFix = viewModel::toggleAutoFix,
+                            onToggleSfx = viewModel::toggleSfx,
+                            onTestSfx = viewModel::testSfx,
                             onSelectTimeout = viewModel::selectTimeoutMode,
-                            onUpdateGradient = viewModel::updateGradientTheme
+                            onUpdateGradient = viewModel::updateGradient
                         )
                     }
                 }
@@ -174,49 +194,66 @@ fun VortexApp(viewModel: VortexViewModel) {
 private fun VortexTopHeader(
     activeTab: VortexTab,
     isBuilding: Boolean,
-    activeModel: String
+    activeModel: String,
+    onModelBadgeClick: () -> Unit
 ) {
     val accents = LocalVortexAccents.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             VortexLogo(size = 34.dp, animate = isBuilding)
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(Modifier.width(10.dp))
             Column {
                 Text(
                     text = "Vortex Studio",
+                    color = VortexPalette.TextPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    color = VortexPalette.TextPrimary
+                    letterSpacing = (-0.2).sp
                 )
                 Text(
-                    text = "${activeTab.label} • $activeModel",
-                    fontSize = 11.5.sp,
-                    color = VortexPalette.TextSecondary
+                    text = if (isBuilding) "Building • ${activeTab.label}" else activeTab.label,
+                    color = VortexPalette.TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
                 )
             }
         }
 
-        val badgeShape = RoundedCornerShape(999.dp)
-        Box(
+        Surface(
             modifier = Modifier
-                .clip(badgeShape)
-                .background(color = accents.primary.copy(alpha = 0.14f))
-                .border(width = 1.dp, color = accents.primary.copy(alpha = 0.4f), shape = badgeShape)
-                .padding(horizontal = 10.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(onClick = onModelBadgeClick),
+            shape = RoundedCornerShape(999.dp),
+            color = accents.primary.copy(alpha = 0.14f),
+            border = androidx.compose.foundation.BorderStroke(1.dp, accents.primary.copy(alpha = 0.45f))
         ) {
-            Text(
-                text = if (isBuilding) "BUILDING" else "ONLINE",
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = accents.primary
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = accents.primary,
+                    modifier = Modifier.size(12.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = activeModel,
+                    color = accents.primary,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -224,63 +261,66 @@ private fun VortexTopHeader(
 @Composable
 private fun VortexBottomBar(
     selectedTab: VortexTab,
-    projectCount: Int,
-    onSelectTab: (VortexTab) -> Unit
+    onTabSelected: (VortexTab) -> Unit
 ) {
     val accents = LocalVortexAccents.current
-    val barShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    val shape = RoundedCornerShape(22.dp)
 
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(barShape)
-            .background(color = VortexPalette.GlassCardStrong)
-            .border(width = 1.dp, color = VortexPalette.GlassBorderSubtle, shape = barShape)
             .navigationBarsPadding()
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        VortexTab.entries.forEach { tab ->
-            val selected = tab == selectedTab
-            val icon: ImageVector = when (tab) {
-                VortexTab.BUILD -> Icons.Rounded.Build
-                VortexTab.PROJECTS -> Icons.Rounded.Folder
-                VortexTab.LIVE -> Icons.Rounded.Terminal
-                VortexTab.SETTINGS -> Icons.Rounded.Settings
-            }
-            val labelText = if (tab == VortexTab.PROJECTS && projectCount > 0) {
-                "${tab.label} ($projectCount)"
-            } else {
-                tab.label
-            }
-            val itemShape = RoundedCornerShape(12.dp)
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(itemShape)
-                    .background(
-                        color = if (selected) accents.primary.copy(alpha = 0.14f) else Color.Transparent
-                    )
-                    .clickable { onSelectTab(tab) }
-                    .padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = tab.label,
-                    tint = if (selected) accents.primary else VortexPalette.TextMuted,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = labelText,
-                    fontSize = 11.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) VortexPalette.TextPrimary else VortexPalette.TextMuted
-                )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(62.dp)
+                .clip(shape)
+                .background(Color(0xDA0F1526))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            VortexTab.entries.forEach { tab ->
+                val selected = tab == selectedTab
+                val icon: ImageVector = when (tab) {
+                    VortexTab.BUILD -> Icons.Rounded.Build
+                    VortexTab.PROJECTS -> Icons.Rounded.Folder
+                    VortexTab.LIVE -> Icons.Rounded.Terminal
+                    VortexTab.SETTINGS -> Icons.Rounded.Settings
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            if (selected) accents.primary.copy(alpha = 0.16f) else Color.Transparent
+                        )
+                        .clickable { onTabSelected(tab) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = tab.label,
+                            tint = if (selected) accents.primary else VortexPalette.TextMuted,
+                            modifier = Modifier.size(21.dp)
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = tab.label,
+                            color = if (selected) accents.primary else VortexPalette.TextMuted,
+                            fontSize = 10.5.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
             }
         }
     }
