@@ -147,13 +147,14 @@ fun VortexTheme(
 
     val animatedPrimary by animateColorAsState(
         targetValue = targetPrimary,
-        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
-        label = "vortex_primary_accent"
+        animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
+        label = "animated_primary_theme"
     )
+
     val animatedSecondary by animateColorAsState(
         targetValue = targetSecondary,
-        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
-        label = "vortex_secondary_accent"
+        animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
+        label = "animated_secondary_theme"
     )
 
     val accents = remember(animatedPrimary, animatedSecondary) {
@@ -164,14 +165,14 @@ fun VortexTheme(
             borderBrush = Brush.linearGradient(
                 listOf(
                     animatedPrimary.copy(alpha = 0.85f),
-                    Color.White.copy(alpha = 0.28f),
+                    Color.White.copy(alpha = 0.32f),
                     animatedSecondary.copy(alpha = 0.85f)
                 )
             ),
             softGlowBrush = Brush.horizontalGradient(
                 listOf(
-                    animatedPrimary.copy(alpha = 0.22f),
-                    animatedSecondary.copy(alpha = 0.20f)
+                    animatedPrimary.copy(alpha = 0.25f),
+                    animatedSecondary.copy(alpha = 0.22f)
                 )
             )
         )
@@ -180,18 +181,13 @@ fun VortexTheme(
     val colorScheme = remember(animatedPrimary, animatedSecondary) {
         darkColorScheme(
             primary = animatedPrimary,
-            onPrimary = Color(0xFF050812),
             secondary = animatedSecondary,
-            onSecondary = Color(0xFF050812),
-            tertiary = animatedPrimary,
             background = VortexPalette.VoidBg,
-            onBackground = VortexPalette.TextPrimary,
             surface = VortexPalette.SurfaceDeep,
-            onSurface = VortexPalette.TextPrimary,
-            surfaceVariant = VortexPalette.GlassCard,
-            onSurfaceVariant = VortexPalette.TextSecondary,
-            error = VortexPalette.LogErr,
-            onError = Color(0xFF050812)
+            onPrimary = Color(0xFF04060C),
+            onSecondary = Color(0xFF04060C),
+            onBackground = VortexPalette.TextPrimary,
+            onSurface = VortexPalette.TextPrimary
         )
     }
 
