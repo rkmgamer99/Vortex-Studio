@@ -9,12 +9,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -27,8 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,13 +51,13 @@ fun SplashOverlay(onFinished: () -> Unit) {
                 logoAlpha.animateTo(1f, tween(500, easing = FastOutSlowInEasing))
             }
             launch {
-                logoScale.animateTo(1f, tween(600, easing = FastOutSlowInEasing))
+                logoScale.animateTo(1f, tween(620, easing = FastOutSlowInEasing))
             }
             launch {
-                shimmerBar.animateTo(1f, tween(1100, easing = FastOutSlowInEasing))
+                shimmerBar.animateTo(1f, tween(1150, easing = FastOutSlowInEasing))
             }
         }
-        delay(400)
+        delay(360)
         visible = false
         delay(350)
         onFinished()
@@ -73,7 +70,8 @@ fun SplashOverlay(onFinished: () -> Unit) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(VortexPalette.VoidBg),
+                .background(VortexPalette.VoidBg)
+                .background(accents.ambientBgBrush),
             contentAlignment = Alignment.Center
         ) {
             Column(
@@ -90,14 +88,16 @@ fun SplashOverlay(onFinished: () -> Unit) {
                     VortexLogo(size = 90.dp, animate = true)
                 }
 
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(24.dp)) {
+                }
 
                 Text(
                     text = "VORTEX STUDIO",
                     color = Color.White,
                     fontSize = 26.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 4.sp
+                    letterSpacing = 4.sp,
+                    modifier = Modifier.graphicsLayer { alpha = logoAlpha.value }
                 )
 
                 Spacer(Modifier.height(8.dp))
@@ -107,22 +107,26 @@ fun SplashOverlay(onFinished: () -> Unit) {
                     color = accents.primary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 2.sp
+                    letterSpacing = 2.sp,
+                    modifier = Modifier.graphicsLayer { alpha = logoAlpha.value }
                 )
 
                 Spacer(Modifier.height(30.dp))
 
                 Box(
                     modifier = Modifier
-                        .width(180.dp)
-                        .height(3.dp)
+                        .width(190.dp)
+                        .height(3.5.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0x33FFFFFF))
+                        .background(Color(0x2EFFFFFF))
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer { scaleX = shimmerBar.value }
+                            .graphicsLayer {
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                                scaleX = shimmerBar.value
+                            }
                             .background(accents.gradientBrush)
                     )
                 }
