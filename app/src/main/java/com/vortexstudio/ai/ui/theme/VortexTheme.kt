@@ -1,5 +1,6 @@
 package com.vortexstudio.ai.ui.theme
 
+import android.graphics.Color as AndroidColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -104,4 +105,46 @@ private val VortexTypography = Typography(
 fun VortexTheme(
     gradientTheme: GradientThemeConfig,
     content: @Composable () -> Unit
-聚
+) {
+    val accents = remember(gradientTheme.primaryHex, gradientTheme.secondaryHex) {
+        val primary = parseHexColor(gradientTheme.primaryHex, Color(0xFF00D4FF))
+        val secondary = parseHexColor(gradientTheme.secondaryHex, Color(0xFF9D4EDD))
+        VortexAccentColors(
+            primary = primary,
+            secondary = secondary,
+            gradientBrush = Brush.linearGradient(listOf(primary, secondary)),
+            borderBrush = Brush.linearGradient(listOf(primary.copy(alpha = 0.65f), secondary.copy(alpha = 0.65f))),
+            softGlowBrush = Brush.linearGradient(listOf(primary.copy(alpha = 0.16f), secondary.copy(alpha = 0.16f)))
+        )
+    }
+
+    val colorScheme = remember(accents.primary, accents.secondary) {
+        darkColorScheme(
+            primary = accents.primary,
+            secondary = accents.secondary,
+            background = VortexPalette.VoidBg,
+            surface = VortexPalette.SurfaceDeep,
+            onPrimary = Color(0xFF060A14),
+            onSecondary = Color(0xFF060A14),
+            onBackground = VortexPalette.TextPrimary,
+            onSurface = VortexPalette.TextPrimary
+        )
+    }
+
+    CompositionLocalProvider(LocalVortexAccents provides accents) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = VortexTypography,
+            content = content
+        )
+    }
+}
+
+private fun parseHexColor(hex: String, fallback: Color): Color {
+    return try {
+        val normalized = VortexDefaults.normalizeHex(hex)
+        Color(AndroidColor.parseColor(normalized))
+    } catch (_: Exception) {
+        fallback
+    }
+}
