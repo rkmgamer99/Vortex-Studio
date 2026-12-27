@@ -17,6 +17,8 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 data class ApkDownloadProgress(
@@ -33,6 +35,14 @@ sealed class ApkDownloadResult {
     data class Success(val file: File, val releaseTag: String, val shaHint: String = "") : ApkDownloadResult()
     data class Failure(val message: String, val partialBytes: Long = 0L) : ApkDownloadResult()
 }
+
+private data class ReleaseApkAsset(
+    val name: String,
+    val releaseTag: String,
+    val browserDownloadUrl: String,
+    val apiAssetUrl: String,
+    val sizeBytes: Long
+)
 
 class ApkDownloader(
     private val context: Context,
@@ -68,10 +78,23 @@ class ApkDownloader(
         }
     }
 
+    fun getPartialBytes(repoName: String): Long {
+        val safeName = sanitizeFileBase(repoName) + ".apk.part"
+        val part = File(getApkDir(), safeName)
+        return if (part.exists()) part.length() else 0L
+    }
+
+    fun clearPartial(repoName: String) {
+        val safeName = sanitizeFileBase(repoName) + ".apk.part"
+        val part = File(getApkDir(), safeName)
+        if (part.exists()) part.delete()
+    }
+
     suspend fun downloadLatestReleaseApk(
         owner: String,
         repo: String,
         githubToken: String,
+        resetPartial: Boolean = false,
         onProgress: (ApkDownloadProgress) -> Unit
     ): ApkDownloadResult = withContext(Dispatchers.IO) {
         cancelled = false
@@ -81,32 +104,37 @@ class ApkDownloader(
             return@withContext ApkDownloadResult.Failure("GitHub owner and repository name are required.")
         }
 
+        val safeName = sanitizeFileBase(cleanRepo) + ".apk"
+        val targetFile = File(getApkDir(), safeName)
+        val partFile = File(getApkDir(), "$safeName.part")
+        if (resetPartial && partFile.exists()) {
+            partFile.delete()
+        }
+
         onProgress(
             ApkDownloadProgress(
-                fileName = "$cleanRepo.apk",
-                bytesDownloaded = 0L,
+                fileName = safeName,
+                bytesDownloaded = if (partFile.exists()) partFile.length() else 0L,
                 totalBytes = -1L,
                 attempt = 1,
                 maxAttempts = MAX_ATTEMPTS,
-                isResuming = false,
+                isResuming = partFile.exists() && partFile.length() > 0L,
                 statusMessage = "Checking GitHub Releases for $cleanOwner/$cleanRepo..."
             )
         )
 
         val assetInfo = resolveLatestApkAsset(cleanOwner, cleanRepo, githubToken)
             ?: return@withContext ApkDownloadResult.Failure(
-                "No APK asset found in GitHub Releases for $cleanOwner/$cleanRepo. Run a workflow build first."
+                "No APK asset found in GitHub Releases for $cleanOwner/$cleanRepo. Run a workflow build first.",
+                partialBytes = if (partFile.exists()) partFile.length() else 0L
             )
 
-        val safeName = sanitizeFileBase(cleanRepo) + ".apk"
-        val targetFile = File(getApkDir(), safeName)
-        val partFile = File(getApkDir(), "$safeName.part")
         var lastError = "Download interrupted"
 
         for (attempt in 1..MAX_ATTEMPTS) {
             if (cancelled) {
                 return@withContext ApkDownloadResult.Failure(
-                    "Download paused/cancelled. Progress saved for resume.",
+                    "Download paused. Progress saved for safe resume.",
                     partialBytes = if (partFile.exists()) partFile.length() else 0L
                 )
             }
@@ -125,82 +153,81 @@ class ApkDownloader(
                     statusMessage = if (isResuming) {
                         "Resuming ${assetInfo.name} from ${formatBytes(existingBytes)} (attempt $attempt/$MAX_ATTEMPTS)..."
                     } else {
-                        "Downloading ${assetInfo.name} (attempt $attempt/$MAX_ATTEMPTS)..."
+                        "Downloading ${assetInfo.name} (${assetInfo.releaseTag}, attempt $attempt/$MAX_ATTEMPTS)..."
                     }
                 )
             )
 
-            val reqBuilder = Request.Builder()
-                .url(assetInfo.downloadUrl)
-                .header("Accept", "application/octet-stream")
-                .header("User-Agent", "VortexStudio-Android")
-            if (githubToken.isNotBlank()) {
-                reqBuilder.header("Authorization", "Bearer $githubToken")
-            }
-            if (existingBytes > 0L) {
-                reqBuilder.header("Range", "bytes=$existingBytes-")
-            }
-
             try {
+                val useApiUrl = githubToken.isNotBlank() && assetInfo.apiAssetUrl.isNotBlank()
+                val url = if (useApiUrl) assetInfo.apiAssetUrl else assetInfo.browserDownloadUrl
+                val reqBuilder = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "VortexStudio-Android")
+                    .header("Accept", if (useApiUrl) "application/octet-stream" else "*/*")
+
+                if (githubToken.isNotBlank() && useApiUrl) {
+                    reqBuilder.header("Authorization", "Bearer $githubToken")
+                }
+                if (isResuming) {
+                    reqBuilder.header("Range", "bytes=$existingBytes-")
+                }
+
                 client.newCall(reqBuilder.build()).execute().use { response ->
+                    if (response.code == 416 && partFile.exists() && isValidApkFile(partFile)) {
+                        movePartToTarget(partFile, targetFile)
+                        return@withContext ApkDownloadResult.Success(
+                            file = targetFile,
+                            releaseTag = assetInfo.releaseTag,
+                            shaHint = computeSha256Short(targetFile)
+                        )
+                    }
+
                     if (response.code == 416) {
-                        // Existing partial file may already be complete
-                        if (isValidApkFile(partFile)) {
-                            finalizePartFile(partFile, targetFile)
-                            return@withContext ApkDownloadResult.Success(targetFile, assetInfo.releaseTag)
-                        } else {
-                            partFile.delete()
-                            lastError = "Server range mismatch; restarting download."
-                        }
-                    } else if (!response.isSuccessful) {
-                        lastError = "HTTP ${response.code} while downloading APK"
-                        if (response.code in listOf(401, 403, 404)) {
-                            return@withContext ApkDownloadResult.Failure(lastError, existingBytes)
-                        }
+                        partFile.delete()
+                        lastError = "Range reset required (HTTP 416) — retrying cleanly"
+                    } else if (!response.isSuccessful && response.code != 206) {
+                        lastError = "HTTP ${response.code} downloading APK"
                     } else {
+                        val append = response.code == 206 && isResuming
                         val body = response.body ?: throw IOException("Empty response body")
-                        val append = response.code == 206 && existingBytes > 0L
                         val contentLen = body.contentLength()
-                        val totalBytes = when {
-                            append && contentLen > 0L -> existingBytes + contentLen
-                            contentLen > 0L -> contentLen
-                            assetInfo.sizeBytes > 0L -> assetInfo.sizeBytes
-                            else -> -1L
+                        val totalExpected = when {
+                            append && contentLen > 0 -> existingBytes + contentLen
+                            contentLen > 0 -> contentLen
+                            else -> assetInfo.sizeBytes
                         }
 
-                        var written = if (append) existingBytes else 0L
+                        var downloaded = if (append) existingBytes else 0L
                         body.byteStream().use { input ->
                             FileOutputStream(partFile, append).use { output ->
                                 val buffer = ByteArray(16 * 1024)
-                                var lastNotify = 0L
+                                var lastEmit = 0L
                                 while (true) {
                                     if (cancelled) {
+                                        output.flush()
                                         return@withContext ApkDownloadResult.Failure(
-                                            "Download paused at ${formatBytes(written)}. Tap Retry to resume.",
-                                            partialBytes = written
+                                            "Download paused at ${formatBytes(downloaded)}. Resume anytime.",
+                                            partialBytes = downloaded
                                         )
                                     }
                                     val read = input.read(buffer)
                                     if (read == -1) break
                                     output.write(buffer, 0, read)
-                                    written += read
+                                    downloaded += read
 
                                     val now = System.currentTimeMillis()
-                                    if (now - lastNotify > 160L || (totalBytes > 0 && written >= totalBytes)) {
-                                        lastNotify = now
+                                    if (now - lastEmit >= 120L || (totalExpected > 0 && downloaded >= totalExpected)) {
+                                        lastEmit = now
                                         onProgress(
                                             ApkDownloadProgress(
                                                 fileName = safeName,
-                                                bytesDownloaded = written,
-                                                totalBytes = totalBytes,
+                                                bytesDownloaded = downloaded,
+                                                totalBytes = totalExpected,
                                                 attempt = attempt,
                                                 maxAttempts = MAX_ATTEMPTS,
                                                 isResuming = append,
-                                                statusMessage = if (append) {
-                                                    "Resuming download (${assetInfo.releaseTag})..."
-                                                } else {
-                                                    "Downloading release ${assetInfo.releaseTag}..."
-                                                }
+                                                statusMessage = "${formatBytes(downloaded)} / ${if (totalExpected > 0) formatBytes(totalExpected) else "?"} (${assetInfo.releaseTag})"
                                             )
                                         )
                                     }
@@ -209,32 +236,39 @@ class ApkDownloader(
                             }
                         }
 
-                        if (isValidApkFile(partFile)) {
-                            finalizePartFile(partFile, targetFile)
-                            return@withContext ApkDownloadResult.Success(targetFile, assetInfo.releaseTag)
-                        } else {
+                        if (!isValidApkFile(partFile)) {
                             partFile.delete()
-                            lastError = "Downloaded file failed APK integrity verification."
+                            throw IOException("Downloaded file failed APK integrity verification")
                         }
+
+                        movePartToTarget(partFile, targetFile)
+                        return@withContext ApkDownloadResult.Success(
+                            file = targetFile,
+                            releaseTag = assetInfo.releaseTag,
+                            shaHint = computeSha256Short(targetFile)
+                        )
                     }
                 }
             } catch (e: IOException) {
-                lastError = e.message ?: "Network interrupted"
+                lastError = e.message ?: "Network interrupted during download"
             } catch (e: Exception) {
                 lastError = e.message ?: "Unexpected download error"
             }
 
-            if (attempt < MAX_ATTEMPTS) {
-                val backoffMs = (1500L * attempt).coerceAtMost(8000L)
-                val saved = if (partFile.exists()) partFile.length() else 0L
+            if (attempt < MAX_ATTEMPTS && !cancelled) {
+                val backoffMs = when (attempt) {
+                    1 -> 1500L
+                    2 -> 3000L
+                    else -> 5000L
+                }
                 onProgress(
                     ApkDownloadProgress(
                         fileName = safeName,
-                        bytesDownloaded = saved,
+                        bytesDownloaded = if (partFile.exists()) partFile.length() else 0L,
                         totalBytes = assetInfo.sizeBytes,
                         attempt = attempt,
                         maxAttempts = MAX_ATTEMPTS,
-                        isResuming = saved > 0L,
+                        isResuming = partFile.exists() && partFile.length() > 0L,
                         statusMessage = "$lastError — retrying in ${backoffMs / 1000}s..."
                     )
                 )
@@ -242,29 +276,25 @@ class ApkDownloader(
             }
         }
 
-        val partial = if (partFile.exists()) partFile.length() else 0L
         return@withContext ApkDownloadResult.Failure(
-            "Failed after $MAX_ATTEMPTS attempts: $lastError",
-            partialBytes = partial
+            message = "$lastError (after $MAX_ATTEMPTS attempts). Partial progress saved.",
+            partialBytes = if (partFile.exists()) partFile.length() else 0L
         )
     }
 
-    fun launchInstallApk(file: File): Result<String> {
+    fun installApk(file: File): Result<Unit> {
+        if (!file.exists() || !isValidApkFile(file)) {
+            return Result.failure(IllegalStateException("APK file is missing or invalid."))
+        }
         return try {
-            if (!file.exists() || !isValidApkFile(file)) {
-                return Result.failure(IllegalStateException("APK file missing or corrupted."))
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                !context.packageManager.canRequestPackageInstalls()
-            ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
                 val settingsIntent = Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:${context.packageName}")
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(settingsIntent)
-                return Result.success("Grant 'Install unknown apps' permission, then tap Install APK again.")
+                return Result.failure(IllegalStateException("Allow 'Install unknown apps' for Vortex Studio, then tap Install APK again."))
             }
-
             val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
@@ -272,113 +302,123 @@ class ApkDownloader(
             )
             val installIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(installIntent)
-            Result.success("Opening Android installer for ${file.name}")
+            Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    private data class ReleaseAssetInfo(
-        val name: String,
-        val downloadUrl: String,
-        val sizeBytes: Long,
-        val releaseTag: String
-    )
+    private fun resolveLatestApkAsset(owner: String, repo: String, token: String): ReleaseApkAsset? {
+        val urls = listOf(
+            "https://api.github.com/repos/$owner/$repo/releases/latest",
+            "https://api.github.com/repos/$owner/$repo/releases?per_page=10"
+        )
+        for (url in urls) {
+            val req = Request.Builder()
+                .url(url)
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "VortexStudio-Android")
+                .apply { if (token.isNotBlank()) header("Authorization", "Bearer $token") }
+                .get()
+                .build()
 
-    private fun resolveLatestApkAsset(owner: String, repo: String, token: String): ReleaseAssetInfo? {
-        val latestUrl = "https://api.github.com/repos/$owner/$repo/releases/latest"
-        fetchReleaseJson(latestUrl, token)?.let { obj ->
-            parseApkAssetFromRelease(obj)?.let { return it }
-        }
-
-        val listUrl = "https://api.github.com/repos/$owner/$repo/releases?per_page=10"
-        val reqBuilder = Request.Builder()
-            .url(listUrl)
-            .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "VortexStudio-Android")
-        if (token.isNotBlank()) reqBuilder.header("Authorization", "Bearer $token")
-        return try {
-            client.newCall(reqBuilder.build()).execute().use { res ->
-                if (!res.isSuccessful) return null
-                val arr = JSONArray(res.body?.string().orEmpty())
-                for (i in 0 until arr.length()) {
-                    val rel = arr.optJSONObject(i) ?: continue
-                    parseApkAssetFromRelease(rel)?.let { return it }
+            try {
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val body = resp.body?.string().orEmpty()
+                    if (body.trimStart().startsWith("[")) {
+                        val arr = JSONArray(body)
+                        for (i in 0 until arr.length()) {
+                            val asset = parseReleaseForApk(arr.optJSONObject(i))
+                            if (asset != null) return asset
+                        }
+                    } else {
+                        val asset = parseReleaseForApk(JSONObject(body))
+                        if (asset != null) return asset
+                    }
                 }
-                null
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun fetchReleaseJson(url: String, token: String): JSONObject? {
-        val reqBuilder = Request.Builder()
-            .url(url)
-            .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "VortexStudio-Android")
-        if (token.isNotBlank()) reqBuilder.header("Authorization", "Bearer $token")
-        return try {
-            client.newCall(reqBuilder.build()).execute().use { res ->
-                if (!res.isSuccessful) return null
-                JSONObject(res.body?.string().orEmpty())
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun parseApkAssetFromRelease(releaseObj: JSONObject): ReleaseAssetInfo? {
-        val tag = releaseObj.optString("tag_name", "latest")
-        val assets = releaseObj.optJSONArray("assets") ?: return null
-        for (i in 0 until assets.length()) {
-            val asset = assets.optJSONObject(i) ?: continue
-            val name = asset.optString("name")
-            if (name.endsWith(".apk", ignoreCase = true)) {
-                val downloadUrl = asset.optString("url").ifBlank { asset.optString("browser_download_url") }
-                val size = asset.optLong("size", -1L)
-                if (downloadUrl.isNotBlank()) {
-                    return ReleaseAssetInfo(name, downloadUrl, size, tag)
-                }
+            } catch (_: Exception) {
             }
         }
         return null
     }
 
-    private fun finalizePartFile(partFile: File, targetFile: File) {
-        if (targetFile.exists()) targetFile.delete()
-        if (!partFile.renameTo(targetFile)) {
-            partFile.copyTo(targetFile, overwrite = true)
-            partFile.delete()
+    private fun parseReleaseForApk(release: JSONObject?): ReleaseApkAsset? {
+        if (release == null) return null
+        val tag = release.optString("tag_name", "latest")
+        val assets = release.optJSONArray("assets") ?: return null
+        for (i in 0 until assets.length()) {
+            val asset = assets.optJSONObject(i) ?: continue
+            val name = asset.optString("name", "")
+            if (name.endsWith(".apk", ignoreCase = true)) {
+                return ReleaseApkAsset(
+                    name = name,
+                    releaseTag = tag,
+                    browserDownloadUrl = asset.optString("browser_download_url", ""),
+                    apiAssetUrl = asset.optString("url", ""),
+                    sizeBytes = asset.optLong("size", -1L)
+                )
+            }
+        }
+        return null
+    }
+
+    private fun movePartToTarget(part: File, target: File) {
+        if (target.exists()) target.delete()
+        if (!part.renameTo(target)) {
+            part.copyTo(target, overwrite = true)
+            part.delete()
         }
     }
 
     private fun isValidApkFile(file: File): Boolean {
         if (!file.exists() || file.length() < 1024L) return false
         return try {
-            FileInputStream(file).use { input ->
-                val magic = ByteArray(2)
-                val count = input.read(magic)
-                count == 2 && magic[0] == 0x50.toByte() && magic[1] == 0x4B.toByte()
+            FileInputStream(file).use { fis ->
+                val header = ByteArray(4)
+                if (fis.read(header) != 4) return false
+                header[0] == 'P'.code.toByte() &&
+                    header[1] == 'K'.code.toByte() &&
+                    header[2] == 0x03.toByte() &&
+                    header[3] == 0x04.toByte()
             }
         } catch (_: Exception) {
             false
         }
     }
 
-    private fun sanitizeFileBase(name: String): String {
-        return name.substringAfterLast("/")
-            .replace(Regex("[^A-Za-z0-9._-]"), "_")
-            .ifBlank { "vortex_app" }
+    private fun computeSha256Short(file: File): String {
+        return try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            FileInputStream(file).use { fis ->
+                val buf = ByteArray(8192)
+                while (true) {
+                    val n = fis.read(buf)
+                    if (n <= 0) break
+                    digest.update(buf, 0, n)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }.take(12)
+        } catch (_: Exception) {
+            ""
+        }
     }
 
-    private fun formatBytes(bytes: Long): String {
+    private fun sanitizeFileBase(repoName: String): String {
+        return repoName.substringAfterLast("/")
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .ifBlank { "app" }
+    }
+
+    fun formatBytes(bytes: Long): String {
+        if (bytes < 0) return "0 B"
         return when {
-            bytes >= 1024L * 1024L -> String.format("%.2f MB", bytes / (1024.0 * 1024.0))
-            bytes >= 1024L -> String.format("%.1f KB", bytes / 1024.0)
+            bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+            bytes >= 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
             else -> "$bytes B"
         }
     }
