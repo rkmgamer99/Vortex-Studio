@@ -1,0 +1,3 @@
+-keep class com.vortexstudio.ai.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
