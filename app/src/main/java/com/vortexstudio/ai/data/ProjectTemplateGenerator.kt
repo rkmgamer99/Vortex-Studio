@@ -35,10 +35,13 @@ object ProjectTemplateGenerator {
     }
 
     fun generatePersistentSigningWorkflowYaml(mode: BuildMode, repoName: String): String {
-        val artifactName = repoName.substringAfterLast("/").replace(Regex("[^A-Za-z0-9_-]"), "").ifBlank { "VortexApp" }
+        val artifactName = repoName.substringAfterLast("/")
+            .replace(Regex("[^A-Za-z0-9_-]"), "")
+            .ifBlank { "VortexApp" }
         val apkFile = "$artifactName.apk"
-        return if (mode == BuildMode.GODOT_GAME) {
-            """
+
+        val template = when (mode) {
+            BuildMode.GODOT_GAME -> """
 name: Build $artifactName (Godot 4 Android)
 
 on:
@@ -57,7 +60,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Restore Persistent Fallback Keystore
-        if: ${{ secrets.KEYSTORE_BASE64 == '' }}
+        if: __S__{{ secrets.KEYSTORE_BASE64 == '' }}
         uses: actions/cache@v4
         with:
           path: .ci-signing/release.keystore
@@ -65,35 +68,33 @@ jobs:
 
       - name: Configure Persistent Signing Keystore
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_BASE64: __S__{{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: __S__{{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: __S__{{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: __S__{{ secrets.KEY_PASSWORD }}
         run: |
           mkdir -p .ci-signing
-          KS="$GITHUB_WORKSPACE/.ci-signing/release.keystore"
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$KS"
-            echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=$KEY_ALIAS" >> "$GITHUB_ENV"
-            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          KS="__S__GITHUB_WORKSPACE/.ci-signing/release.keystore"
+          if [ -n "__S__KEYSTORE_BASE64" ]; then
+            echo "__S__KEYSTORE_BASE64" | base64 --decode > "__S__KS"
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=__S__KEY_ALIAS" >> "__S__GITHUB_ENV"
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=__S__KEY_PASSWORD" >> "__S__GITHUB_ENV"
           else
-            if [ ! -f "$KS" ]; then
-              keytool -genkeypair -v -keystore "$KS" -storetype PKCS12 -alias vortexgame \
+            if [ ! -f "__S__KS" ]; then
+              keytool -genkeypair -v -keystore "__S__KS" -storetype PKCS12 -alias vortexgame \
                 -storepass vortexgame2025 -keypass vortexgame2025 -keyalg RSA -keysize 2048 -validity 10000 \
                 -dname "CN=$artifactName, O=VortexStudio, C=US"
             fi
-            echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=vortexgame" >> "$GITHUB_ENV"
-            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=vortexgame2025" >> "$GITHUB_ENV"
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=vortexgame" >> "__S__GITHUB_ENV"
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=vortexgame2025" >> "__S__GITHUB_ENV"
           fi
-          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$KS" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=__S__KS" >> "__S__GITHUB_ENV"
 
       - name: Export Signed Godot 4 APK
         run: |
-          mkdir -p build/android
-          godot --headless --export-release "Android" "build/android/$apkFile"
-          test -s "build/android/$apkFile"
-          cp "build/android/$apkFile" "$apkFile"
-          sha256sum "$apkFile" > "$apkFile.sha256"
+          godot4 --headless --export-release "Android" "$apkFile"
+          test -s "$apkFile"
+          sha256sum "$apkFile" | tee "$apkFile.sha256"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -105,17 +106,17 @@ jobs:
 
       - name: Attach APK to GitHub Release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: __S__{{ github.token }}
         run: |
-          TAG="v1.0.${{ github.run_number }}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$apkFile" "$apkFile.sha256" --clobber
+          TAG="v1.0.__S__{{ github.run_number }}"
+          if gh release view "__S__TAG" >/dev/null 2>&1; then
+            gh release upload "__S__TAG" "$apkFile" "$apkFile.sha256" --clobber
           else
-            gh release create "$TAG" "$apkFile" "$apkFile.sha256" --title "$artifactName $TAG" --latest
+            gh release create "__S__TAG" "$apkFile" "$apkFile.sha256" --title "$artifactName __S__TAG" --latest
           fi
-            """.trimIndent()
-        } else {
             """
+
+            BuildMode.ANDROID_APP, BuildMode.MY_EDITION -> """
 name: Build $artifactName APK
 
 on:
@@ -145,7 +146,7 @@ jobs:
           gradle-version: "8.9"
 
       - name: Restore Persistent Fallback Keystore
-        if: ${{ secrets.KEYSTORE_BASE64 == '' }}
+        if: __S__{{ secrets.KEYSTORE_BASE64 == '' }}
         uses: actions/cache@v4
         with:
           path: .ci-signing/release.keystore
@@ -153,39 +154,38 @@ jobs:
 
       - name: Configure Persistent Signing Keystore
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_BASE64: __S__{{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: __S__{{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: __S__{{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: __S__{{ secrets.KEY_PASSWORD }}
         run: |
           mkdir -p .ci-signing
-          KS="$GITHUB_WORKSPACE/.ci-signing/release.keystore"
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$KS"
-            echo "KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
-            echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          KS="__S__GITHUB_WORKSPACE/.ci-signing/release.keystore"
+          if [ -n "__S__KEYSTORE_BASE64" ]; then
+            echo "__S__KEYSTORE_BASE64" | base64 --decode > "__S__KS"
+            echo "KEYSTORE_FILE=__S__KS" >> "__S__GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=__S__KEYSTORE_PASSWORD" >> "__S__GITHUB_ENV"
+            echo "KEY_ALIAS=__S__KEY_ALIAS" >> "__S__GITHUB_ENV"
+            echo "KEY_PASSWORD=__S__KEY_PASSWORD" >> "__S__GITHUB_ENV"
           else
-            if [ ! -f "$KS" ]; then
-              keytool -genkeypair -v -keystore "$KS" -storetype PKCS12 -alias vortexapp \
+            if [ ! -f "__S__KS" ]; then
+              keytool -genkeypair -v -keystore "__S__KS" -storetype PKCS12 -alias vortexapp \
                 -storepass vortexapp2025 -keypass vortexapp2025 -keyalg RSA -keysize 2048 -validity 10000 \
                 -dname "CN=$artifactName, O=VortexStudio, C=US"
             fi
-            echo "KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
-            echo "KEYSTORE_PASSWORD=vortexapp2025" >> "$GITHUB_ENV"
-            echo "KEY_ALIAS=vortexapp" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=vortexapp2025" >> "$GITHUB_ENV"
+            echo "KEYSTORE_FILE=__S__KS" >> "__S__GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=vortexapp2025" >> "__S__GITHUB_ENV"
+            echo "KEY_ALIAS=vortexapp" >> "__S__GITHUB_ENV"
+            echo "KEY_PASSWORD=vortexapp2025" >> "__S__GITHUB_ENV"
           fi
 
-      - name: Build Signed APK
+      - name: Build Signed Release APK
         run: |
           chmod +x gradlew || true
           ./gradlew assembleRelease --no-daemon --stacktrace
-          APK_SOURCE="app/build/outputs/apk/release/app-release.apk"
-          test -s "$APK_SOURCE"
-          cp "$APK_SOURCE" "$apkFile"
-          sha256sum "$apkFile" > "$apkFile.sha256"
+          cp app/build/outputs/apk/release/app-release.apk "$apkFile"
+          test -s "$apkFile"
+          sha256sum "$apkFile" | tee "$apkFile.sha256"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -197,26 +197,69 @@ jobs:
 
       - name: Attach APK to GitHub Release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: __S__{{ github.token }}
         run: |
-          TAG="v1.0.${{ github.run_number }}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$apkFile" "$apkFile.sha256" --clobber
+          TAG="v1.0.__S__{{ github.run_number }}"
+          if gh release view "__S__TAG" >/dev/null 2>&1; then
+            gh release upload "__S__TAG" "$apkFile" "$apkFile.sha256" --clobber
           else
-            gh release create "$TAG" "$apkFile" "$apkFile.sha256" --title "$artifactName $TAG" --latest
+            gh release create "__S__TAG" "$apkFile" "$apkFile.sha256" --title "$artifactName __S__TAG" --latest
           fi
-            """.trimIndent()
+            """
+
+            else -> """
+name: Build $artifactName
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Package Output
+        run: |
+          mkdir -p dist
+          tar -czf "dist/$artifactName.tar.gz" --exclude=.git .
+          test -s "dist/$artifactName.tar.gz"
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: $artifactName
+          path: dist/$artifactName.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach to GitHub Release
+        env:
+          GH_TOKEN: __S__{{ github.token }}
+        run: |
+          TAG="v1.0.__S__{{ github.run_number }}"
+          if gh release view "__S__TAG" >/dev/null 2>&1; then
+            gh release upload "__S__TAG" "dist/$artifactName.tar.gz" --clobber
+          else
+            gh release create "__S__TAG" "dist/$artifactName.tar.gz" --title "$artifactName __S__TAG" --latest
+          fi
+            """
         }
+
+        return template.trimIndent().replace("__S__", "$")
     }
 
     private fun sanitizePackageSuffix(repoName: String): String {
-        val cleaned = repoName.substringAfterLast("/")
+        val clean = repoName.substringAfterLast("/")
             .lowercase()
             .replace(Regex("[^a-z0-9]"), "")
-        return if (cleaned.isBlank() || cleaned.first().isDigit()) {
-            "app$cleaned"
-        } else {
-            cleaned
-        }
+            .ifBlank { "app" }
+        return if (clean.first().isDigit()) "v$clean" else clean
     }
 }
