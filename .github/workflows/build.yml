@@ -103,52 +103,47 @@ jobs:
           src_root = pathlib.Path('app/src/main/java')
           models_path = src_root / 'com/vortexstudio/ai/model/Models.kt'
           vm_path = src_root / 'com/vortexstudio/ai/state/VortexViewModel.kt'
-          live_path = src_root / 'com/vortexstudio/ai/ui/screens/LiveScreen.kt'
 
-          def skip_literal_or_comment(s, i):
-              n = len(s)
-              if s.startswith('"""', i):
-                  end = s.find('"""', i + 3)
-                  return n if end == -1 else end + 3
-              c = s[i]
-              if c == '"':
-                  i += 1
-                  while i < n:
-                      if s[i] == '\\':
-                          i += 2
-                          continue
-                      if s[i] == '"':
-                          return i + 1
-                      i += 1
-                  return n
-              if c == "'":
-                  i += 1
-                  while i < n:
-                      if s[i] == '\\':
-                          i += 2
-                          continue
-                      if s[i] == "'":
-                          return i + 1
-                      i += 1
-                  return n
-              if s.startswith('//', i):
-                  end = s.find('\n', i + 2)
-                  return n if end == -1 else end + 1
-              if s.startswith('/*', i):
-                  end = s.find('*/', i + 2)
-                  return n if end == -1 else end + 2
-              return None
-
-          def find_matching(s, open_idx, open_ch, close_ch):
-              n = len(s)
+          def find_matching(text, open_idx, open_ch, close_ch):
               depth = 0
               i = open_idx
+              n = len(text)
               while i < n:
-                  skipped = skip_literal_or_comment(s, i)
-                  if skipped is not None:
-                      i = skipped
+                  ch = text[i]
+                  if ch == '/' and i + 1 < n and text[i + 1] == '/':
+                      nl = text.find('\n', i + 2)
+                      i = n if nl == -1 else nl + 1
                       continue
-                  ch = s[i]
+                  if ch == '/' and i + 1 < n and text[i + 1] == '*':
+                      end = text.find('*/', i + 2)
+                      i = n if end == -1 else end + 2
+                      continue
+                  if text.startswith('"""', i):
+                      end = text.find('"""', i + 3)
+                      i = n if end == -1 else end + 3
+                      continue
+                  if ch == '"':
+                      i += 1
+                      while i < n:
+                          if text[i] == '\\':
+                              i += 2
+                              continue
+                          if text[i] == '"':
+                              i += 1
+                              break
+                          i += 1
+                      continue
+                  if ch == "'":
+                      i += 1
+                      while i < n:
+                          if text[i] == '\\':
+                              i += 2
+                              continue
+                          if text[i] == "'":
+                              i += 1
+                              break
+                          i += 1
+                      continue
                   if ch == open_ch:
                       depth += 1
                   elif ch == close_ch:
@@ -158,534 +153,771 @@ jobs:
                   i += 1
               return -1
 
-          def last_code_end(s):
-              n = len(s)
-              i = 0
-              end = 0
-              while i < n:
-                  if s.startswith('//', i):
-                      nl = s.find('\n', i + 2)
-                      i = n if nl == -1 else nl + 1
+          def find_last_code_token(text, start, end):
+              """Return index of last non-whitespace, non-comment char in text[start:end]."""
+              i = start
+              last = -1
+              while i < end:
+                  ch = text[i]
+                  if ch.isspace():
+                      i += 1
                       continue
-                  if s.startswith('/*', i):
-                      ce = s.find('*/', i + 2)
-                      i = n if ce == -1 else ce + 2
+                  if ch == '/' and i + 1 < end and text[i + 1] == '/':
+                      nl = text.find('\n', i + 2, end)
+                      i = end if nl == -1 else nl + 1
                       continue
-                  skipped = skip_literal_or_comment(s, i)
-                  if skipped is not None:
-                      i = skipped
-                      end = i
+                  if ch == '/' and i + 1 < end and text[i + 1] == '*':
+                      c_end = text.find('*/', i + 2, end)
+                      i = end if c_end == -1 else c_end + 2
                       continue
-                  if not s[i].isspace():
-                      end = i + 1
+                  if text.startswith('"""', i):
+                      s_end = text.find('"""', i + 3, end)
+                      last = (end - 1) if s_end == -1 else (s_end + 2)
+                      i = end if s_end == -1 else s_end + 3
+                      continue
+                  if ch == '"':
+                      i += 1
+                      while i < end:
+                          if text[i] == '\\':
+                              i += 2
+                              continue
+                          if text[i] == '"':
+                              last = i
+                              i += 1
+                              break
+                          i += 1
+                      continue
+                  last = i
                   i += 1
-              return end
+              return last
 
-          def split_top_level(s, sep=','):
-              parts = []
-              start = 0
-              i = 0
-              n = len(s)
-              p_depth = b_depth = s_depth = a_depth = 0
-              while i < n:
-                  skipped = skip_literal_or_comment(s, i)
-                  if skipped is not None:
-                      i = skipped
+          def find_top_level_char(text, start, end, target):
+              p = b = k = 0
+              i = start
+              while i < end:
+                  ch = text[i]
+                  if ch == '/' and i + 1 < end and text[i + 1] == '/':
+                      nl = text.find('\n', i + 2, end)
+                      i = end if nl == -1 else nl + 1
                       continue
-                  ch = s[i]
-                  if ch == '(':
-                      p_depth += 1
-                  elif ch == ')':
-                      p_depth = max(0, p_depth - 1)
-                  elif ch == '{':
-                      b_depth += 1
-                  elif ch == '}':
-                      b_depth = max(0, b_depth - 1)
-                  elif ch == '[':
-                      s_depth += 1
-                  elif ch == ']':
-                      s_depth = max(0, s_depth - 1)
-                  elif ch == '<':
-                      a_depth += 1
-                  elif ch == '>':
-                      a_depth = max(0, a_depth - 1)
-                  elif ch == sep and p_depth == 0 and b_depth == 0 and s_depth == 0 and a_depth == 0:
-                      parts.append(s[start:i])
-                      start = i + 1
-                  i += 1
-              parts.append(s[start:])
-              return parts
-
-          def find_first_top_level_char(s, target):
-              i = 0
-              n = len(s)
-              p_depth = b_depth = s_depth = 0
-              while i < n:
-                  skipped = skip_literal_or_comment(s, i)
-                  if skipped is not None:
-                      i = skipped
+                  if ch == '/' and i + 1 < end and text[i + 1] == '*':
+                      c_end = text.find('*/', i + 2, end)
+                      i = end if c_end == -1 else c_end + 2
                       continue
-                  ch = s[i]
-                  if ch == '(':
-                      p_depth += 1
-                  elif ch == ')':
-                      p_depth = max(0, p_depth - 1)
-                  elif ch == '{':
-                      b_depth += 1
-                  elif ch == '}':
-                      b_depth = max(0, b_depth - 1)
-                  elif ch == '[':
-                      s_depth += 1
-                  elif ch == ']':
-                      s_depth = max(0, s_depth - 1)
-                  elif ch == target and p_depth == 0 and b_depth == 0 and s_depth == 0:
+                  if text.startswith('"""', i):
+                      s_end = text.find('"""', i + 3, end)
+                      i = end if s_end == -1 else s_end + 3
+                      continue
+                  if ch == '"':
+                      i += 1
+                      while i < end:
+                          if text[i] == '\\':
+                              i += 2
+                              continue
+                          if text[i] == '"':
+                              i += 1
+                              break
+                          i += 1
+                      continue
+                  if ch == "'":
+                      i += 1
+                      while i < end:
+                          if text[i] == '\\':
+                              i += 2
+                              continue
+                          if text[i] == "'":
+                              i += 1
+                              break
+                          i += 1
+                      continue
+                  if ch == target and p == 0 and b == 0 and k == 0:
                       return i
+                  if ch == '(':
+                      p += 1
+                  elif ch == ')' and p > 0:
+                      p -= 1
+                  elif ch == '{':
+                      b += 1
+                  elif ch == '}' and b > 0:
+                      b -= 1
+                  elif ch == '[':
+                      k += 1
+                  elif ch == ']' and k > 0:
+                      k -= 1
                   i += 1
               return -1
 
-          def find_class_body(src, start_idx):
-              n = len(src)
-              i = start_idx
+          def split_top_level(text, sep=','):
+              parts = []
+              start = 0
+              p = b = k = 0
+              i = 0
+              n = len(text)
               while i < n:
-                  skipped = skip_literal_or_comment(src, i)
-                  if skipped is not None:
-                      i = skipped
+                  ch = text[i]
+                  if ch == '/' and i + 1 < n and text[i + 1] == '/':
+                      nl = text.find('\n', i + 2)
+                      i = n if nl == -1 else nl + 1
                       continue
-                  ch = src[i]
-                  if ch == '(':
-                      close = find_matching(src, i, '(', ')')
-                      if close == -1:
-                          return None
-                      i = close + 1
+                  if ch == '/' and i + 1 < n and text[i + 1] == '*':
+                      end = text.find('*/', i + 2)
+                      i = n if end == -1 else end + 2
                       continue
-                  if ch == '<':
-                      close = find_matching(src, i, '<', '>')
-                      if close == -1:
-                          return None
-                      i = close + 1
+                  if text.startswith('"""', i):
+                      end = text.find('"""', i + 3)
+                      i = n if end == -1 else end + 3
                       continue
-                  if ch == '{':
-                      close = find_matching(src, i, '{', '}')
-                      if close == -1:
-                          return None
-                      return (i, close)
-                  if ch == '\n':
-                      rest = src[i + 1:].lstrip(' \t')
-                      if re.match(r'^(?:data|enum|sealed|open|abstract|private|internal|public|class|interface|object|fun|val|var|typealias|@)\b', rest):
-                          return None
+                  if ch == '"':
+                      i += 1
+                      while i < n:
+                          if text[i] == '\\':
+                              i += 2
+                              continue
+                          if text[i] == '"':
+                              i += 1
+                              break
+                          i += 1
+                      continue
+                  if ch == "'":
+                      i += 1
+                      while i < n:
+                          if text[i] == '\\':
+                              i += 2
+                              continue
+                          if text[i] == "'":
+                              i += 1
+                              break
+                          i += 1
+                      continue
+                  if ch == sep and p == 0 and b == 0 and k == 0:
+                      parts.append((start, i, text[start:i]))
+                      start = i + 1
+                  elif ch == '(':
+                      p += 1
+                  elif ch == ')' and p > 0:
+                      p -= 1
+                  elif ch == '{':
+                      b += 1
+                  elif ch == '}' and b > 0:
+                      b -= 1
+                  elif ch == '[':
+                      k += 1
+                  elif ch == ']' and k > 0:
+                      k -= 1
                   i += 1
-              return None
+              parts.append((start, n, text[start:n]))
+              return parts
 
-          def clone_enum_args(template_name, template_args, target_name):
-              if not template_args:
-                  return target_name
-              def repl_str(m):
-                  quote = m.group(1)
-                  val = m.group(2)
-                  if val.lower() == template_name.lower():
-                      if target_name.upper() == 'AI':
-                          return f'{quote}AI{quote}'
-                      if val.isupper():
-                          return f'{quote}{target_name.upper()}{quote}'
-                      if val.islower():
-                          return f'{quote}{target_name.lower()}{quote}'
-                      return f'{quote}{target_name.capitalize()}{quote}'
-                  return m.group(0)
-              new_args = re.sub(r'(")([^"]*)(")', lambda m: repl_str(m) if False else (
-                  f'"AI"' if (m.group(2).lower() == template_name.lower() and target_name.upper() == 'AI') else
-                  f'"{target_name.upper()}"' if (m.group(2).lower() == template_name.lower() and m.group(2).isupper()) else
-                  f'"{target_name.lower()}"' if (m.group(2).lower() == template_name.lower() and m.group(2).islower()) else
-                  f'"{target_name.capitalize()}"' if (m.group(2).lower() == template_name.lower()) else m.group(0)
-              ), template_args)
-              return f'{target_name}{new_args}'
+          def find_decl(text, kind_pattern, name):
+              m = re.search(rf'\b{kind_pattern}\s+{re.escape(name)}\b', text)
+              if not m:
+                  return None
+              i = m.end()
+              n = len(text)
+              ctor_span = None
+              while i < n:
+                  while i < n and text[i].isspace():
+                      i += 1
+                  if i < n and text[i] == '(' and ctor_span is None:
+                      close_p = find_matching(text, i, '(', ')')
+                      if close_p == -1:
+                          return None
+                      ctor_span = (i, close_p)
+                      i = close_p + 1
+                      continue
+                  if i < n and text[i] == ':':
+                      i += 1
+                      while i < n and text[i] not in '{':
+                          if text[i] == '(':
+                              cp = find_matching(text, i, '(', ')')
+                              i = n if cp == -1 else cp + 1
+                              continue
+                          i += 1
+                      continue
+                  if i < n and text[i] == '{':
+                      close_b = find_matching(text, i, '{', '}')
+                      if close_b == -1:
+                          return None
+                      return {'start': m.start(), 'ctor': ctor_span, 'body': (i, close_b)}
+                  if i < n and text[i] == '\n':
+                      nxt = i + 1
+                      while nxt < n and text[nxt] in ' \t':
+                          nxt += 1
+                      if nxt < n and text[nxt] in '{:':
+                          i = nxt
+                          continue
+                      return {'start': m.start(), 'ctor': ctor_span, 'body': None}
+                  i += 1
+              return {'start': m.start(), 'ctor': ctor_span, 'body': None}
 
-          def strip_comments_ws(s):
+          def strip_comments(s):
               out = []
               i = 0
               n = len(s)
               while i < n:
-                  if s.startswith('//', i):
+                  if s[i] == '/' and i + 1 < n and s[i + 1] == '/':
                       nl = s.find('\n', i + 2)
-                      i = n if nl == -1 else nl + 1
+                      i = n if nl == -1 else nl
                       continue
-                  if s.startswith('/*', i):
-                      ce = s.find('*/', i + 2)
-                      i = n if ce == -1 else ce + 2
+                  if s[i] == '/' and i + 1 < n and s[i + 1] == '*':
+                      end = s.find('*/', i + 2)
+                      i = n if end == -1 else end + 2
+                      continue
+                  if s[i] == '"':
+                      j = i + 1
+                      while j < n:
+                          if s[j] == '\\':
+                              j += 2
+                              continue
+                          if s[j] == '"':
+                              j += 1
+                              break
+                          j += 1
+                      out.append(s[i:j])
+                      i = j
                       continue
                   out.append(s[i])
                   i += 1
-              return ''.join(out).strip()
+              return ''.join(out)
 
-          def patch_enum(src, enum_name, needed_specs):
-              m = re.search(rf'\benum\s+class\s+{re.escape(enum_name)}\b', src)
+          def clone_enum_args(template_args, new_name):
+              if not template_args:
+                  return ''
+              m = re.search(r'"((?:\\.|[^"\\])*)"', template_args)
               if not m:
-                  print(f'WARN: enum class {enum_name} not found')
-                  return src
-              body_span = find_class_body(src, m.end())
-              if not body_span:
-                  print(f'WARN: enum class {enum_name} body not found')
-                  return src
-              b_open, b_close = body_span
-              body = src[b_open + 1:b_close]
-              semi_idx = find_first_top_level_char(body, ';')
-              entries_text = body if semi_idx == -1 else body[:semi_idx]
-              tail_text = '' if semi_idx == -1 else body[semi_idx:]
+                  return template_args
+              orig = m.group(1)
+              pretty = new_name.replace('_', ' ').title()
+              if orig and orig == orig.lower():
+                  pretty = pretty.lower()
+              elif orig and orig == orig.upper():
+                  pretty = new_name.upper()
+              return template_args[:m.start(1)] + pretty + template_args[m.end(1):]
 
-              entries = {}
-              order = []
-              for raw in split_top_level(entries_text, ','):
-                  cleaned = strip_comments_ws(raw)
+          def parse_enum_entries(body_text):
+              semi = find_top_level_char(body_text, 0, len(body_text), ';')
+              entries_end = semi if semi != -1 else len(body_text)
+              entries_text = body_text[:entries_end]
+              entries = []
+              for _, _, raw in split_top_level(entries_text, ','):
+                  cleaned = strip_comments(raw).strip()
                   if not cleaned:
                       continue
-                  em = re.match(r'^([A-Za-z_][A-Za-z0-9_]*)', cleaned)
-                  if not em:
+                  m = re.match(r'(?:@[\w.]+(?:\([^)]*\))?\s*)*([A-Za-z_]\w*)', cleaned)
+                  if not m:
                       continue
-                  ename = em.group(1)
-                  after = cleaned[em.end():].lstrip()
-                  eargs = ''
-                  if after.startswith('('):
-                      p_end = find_matching(after, 0, '(', ')')
-                      if p_end != -1:
-                          eargs = after[:p_end + 1]
-                  entries[ename] = eargs
-                  order.append(ename)
+                  ename = m.group(1)
+                  rest = cleaned[m.end():].lstrip()
+                  args = ''
+                  if rest.startswith('('):
+                      cp = find_matching(rest, 0, '(', ')')
+                      if cp != -1:
+                          args = rest[:cp + 1]
+                  entries.append((ename, args))
+              return entries, semi, entries_end
 
-              additions = []
-              for target_name, preferred_templates in needed_specs:
-                  if target_name in entries:
-                      continue
-                  tmpl = None
-                  for cand in preferred_templates:
-                      if cand in entries:
-                          tmpl = cand
+          def patch_enum(models_text, enum_name, required_names, all_kt_texts, preferred_fallbacks):
+              info = find_decl(models_text, 'enum\\s+class', enum_name)
+              if not info or not info['body']:
+                  print(f'WARN: enum {enum_name} not found')
+                  return models_text, [], []
+              b_open, b_close = info['body']
+              body_text = models_text[b_open + 1:b_close]
+              entries, semi, entries_end = parse_enum_entries(body_text)
+              existing_names = [e[0] for e in entries]
+              existing_map = {e[0]: e[1] for e in entries}
+              referenced = set(required_names)
+              for txt in all_kt_texts:
+                  for m in re.finditer(rf'\b{re.escape(enum_name)}\.([A-Z][A-Z0-9_]*)\b', txt):
+                      referenced.add(m.group(1))
+              missing = [n for n in sorted(referenced) if n not in existing_map]
+              if not missing:
+                  print(f'OK: enum {enum_name} already has all referenced entries: {existing_names}')
+                  return models_text, existing_names, []
+              new_lines = []
+              for mname in missing:
+                  tpl = ''
+                  for pref in preferred_fallbacks.get(mname, []):
+                      if pref in existing_map:
+                          tpl = existing_map[pref]
                           break
-                  if tmpl is None and order:
-                      tmpl = order[0]
-                  if tmpl is not None:
-                      additions.append(clone_enum_args(tmpl, entries[tmpl], target_name))
-                  else:
-                      additions.append(target_name)
-                  print(f'PATCHED {enum_name}: adding entry {additions[-1]}')
+                  if not tpl and entries:
+                      tpl = entries[0][1]
+                  new_lines.append(f'    {mname}{clone_enum_args(tpl, mname)}')
+              abs_entries_end = b_open + 1 + entries_end
+              last_tok = find_last_code_token(models_text, b_open + 1, abs_entries_end)
+              addition = ',\n'.join(new_lines)
+              if last_tok != -1 and models_text[last_tok] != ',':
+                  models_text = models_text[:last_tok + 1] + ',' + models_text[last_tok + 1:]
+                  abs_entries_end += 1
+              insert_str = '\n' + addition + ('\n    ' if semi != -1 else '\n')
+              models_text = models_text[:abs_entries_end] + insert_str + models_text[abs_entries_end:]
+              print(f'PATCHED: enum {enum_name} added {missing} (existing: {existing_names})')
+              return models_text, existing_names, missing
 
-              if not additions:
-                  return src
-
-              end_pos = last_code_end(entries_text)
-              prefix = entries_text[:end_pos]
-              suffix = entries_text[end_pos:]
-              sep = '' if (not prefix.strip() or prefix.rstrip().endswith(',')) else ','
-              insert = sep + '\n    ' + ',\n    '.join(additions)
-              new_entries_text = prefix + insert + suffix
-              if not suffix.endswith('\n') and not tail_text.startswith('\n'):
-                  new_entries_text += '\n'
-              return src[:b_open + 1] + new_entries_text + tail_text + src[b_close:]
-
-          def get_existing_param_names(params_text, body_text=''):
-              names = {}
-              for raw in split_top_level(params_text, ','):
-                  cleaned = strip_comments_ws(raw)
-                  if not cleaned:
+          def ensure_when_exhaustive(text, enum_name, existing_names, missing_names, preferred_fallbacks):
+              if not missing_names:
+                  return text, 0
+              all_known = set(existing_names) | set(missing_names)
+              edits = []
+              for m in re.finditer(r'\bwhen\s*\(', text):
+                  cp = find_matching(text, m.end() - 1, '(', ')')
+                  if cp == -1:
                       continue
-                  cleaned = re.sub(r'^(?:@\w+(?:\([^)]*\))?\s+)+', '', cleaned)
-                  pm = re.match(r'^(?:(?:override|open|public|private|internal|protected|final|const)\s+)*(?:(?:val|var)\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.+)$', cleaned, re.DOTALL)
-                  if pm:
-                      names[pm.group(1)] = pm.group(2).strip()
-              if body_text:
-                  for bm in re.finditer(r'(?m)^\s*(?:(?:override|open|public|private|internal|protected)\s+)*(?:val|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*([^=\n]+))?', body_text):
-                      names.setdefault(bm.group(1), (bm.group(2) or '').strip())
-              return names
-
-          def patch_data_class(src, class_name, param_specs, body_props=None):
-              m = re.search(rf'\bdata\s+class\s+{re.escape(class_name)}\s*\(', src)
-              if not m:
-                  print(f'WARN: data class {class_name} not found')
-                  return src
-              open_p = src.find('(', m.start())
-              close_p = find_matching(src, open_p, '(', ')')
-              if close_p == -1:
-                  print(f'WARN: data class {class_name} closing paren not found')
-                  return src
-              params_text = src[open_p + 1:close_p]
-              body_span = find_class_body(src, close_p + 1)
-              body_text = src[body_span[0] + 1:body_span[1]] if body_span else ''
-              existing = get_existing_param_names(params_text, body_text)
-
-              missing_params = []
-              for pname, pdecl in param_specs:
-                  if pname not in existing:
-                      missing_params.append(pdecl)
-                      print(f'PATCHED {class_name}: adding param {pdecl}')
-
-              if missing_params:
-                  end_pos = last_code_end(params_text)
-                  prefix = params_text[:end_pos]
-                  suffix = params_text[end_pos:]
-                  sep = '' if (not prefix.strip() or prefix.rstrip().endswith(',')) else ','
-                  insert = sep + '\n    ' + ',\n    '.join(missing_params)
-                  if not suffix.endswith('\n'):
-                      insert += '\n'
-                  new_params = prefix + insert + suffix
-                  delta = len(new_params) - len(params_text)
-                  src = src[:open_p + 1] + new_params + src[close_p:]
-                  if body_span:
-                      body_span = (body_span[0] + delta, body_span[1] + delta)
-
-              if body_props:
-                  existing = get_existing_param_names(src[open_p + 1:close_p + (len(src) - len(src))], body_text)
-                  # Refresh accurately
-                  m2 = re.search(rf'\bdata\s+class\s+{re.escape(class_name)}\s*\(', src)
-                  open_p2 = src.find('(', m2.start())
-                  close_p2 = find_matching(src, open_p2, '(', ')')
-                  body_span2 = find_class_body(src, close_p2 + 1)
-                  body_text2 = src[body_span2[0] + 1:body_span2[1]] if body_span2 else ''
-                  existing2 = get_existing_param_names(src[open_p2 + 1:close_p2], body_text2)
-                  missing_body = []
-                  for bname, bdecl in body_props:
-                      if bname not in existing2:
-                          missing_body.append(bdecl)
-                          print(f'PATCHED {class_name}: adding body prop {bname}')
-                  if missing_body:
-                      joined = '\n' + '\n'.join(f'    {bp}' for bp in missing_body) + '\n'
-                      if body_span2:
-                          src = src[:body_span2[0] + 1] + joined + src[body_span2[0] + 1:]
-                      else:
-                          src = src[:close_p2 + 1] + ' {' + joined + '}' + src[close_p2 + 1:]
-              return src
-
-          all_kt_sources = {}
-          for kt in sorted(src_root.rglob('*.kt')):
-              all_kt_sources[kt] = kt.read_text(encoding='utf-8')
-          combined_src = '\n'.join(all_kt_sources.values())
-
-          def field_null_assigned(name):
-              return bool(re.search(rf'\b{re.escape(name)}\s*=\s*null\b', combined_src))
-
-          def field_assigned(name):
-              return bool(re.search(rf'\b{re.escape(name)}\s*=[^=]', combined_src))
-
-          if models_path.exists():
-              models_src = models_path.read_text(encoding='utf-8')
-
-              # 1) LogLevel enum entries: WARN, AI
-              models_src = patch_enum(models_src, 'LogLevel', [
-                  ('WARN', ['WARNING', 'WARN', 'ERROR', 'INFO']),
-                  ('AI', ['INFO', 'SYSTEM', 'SUCCESS', 'DEBUG']),
-              ])
-
-              # 2) LogEntry.tag
-              models_src = patch_data_class(models_src, 'LogEntry', [
-                  ('tag', 'val tag: String = "SYSTEM"'),
-              ])
-
-              # 3) VortexProject fields
-              vp_match = re.search(r'\bdata\s+class\s+VortexProject\s*\(', models_src)
-              vp_existing = {}
-              if vp_match:
-                  op = models_src.find('(', vp_match.start())
-                  cp = find_matching(models_src, op, '(', ')')
-                  bs = find_class_body(models_src, cp + 1)
-                  bt = models_src[bs[0] + 1:bs[1]] if bs else ''
-                  vp_existing = get_existing_param_names(models_src[op + 1:cp], bt)
-
-              created_type = vp_existing.get('createdAt', 'Long')
-              if 'String' in created_type:
-                  updated_decl = 'val updatedAt: String = ""'
-              else:
-                  updated_decl = 'val updatedAt: Long = System.currentTimeMillis()'
-
-              apk_path_decl = 'val apkCachedPath: String? = null' if field_null_assigned('apkCachedPath') else 'val apkCachedPath: String = ""'
-              rel_tag_decl = 'val releaseTag: String? = null' if field_null_assigned('releaseTag') else 'val releaseTag: String = ""'
-
-              owner_field = next((k for k in ('owner', 'repoOwner', 'githubOwner') if k in vp_existing), None)
-              repo_field = 'repoName' if 'repoName' in vp_existing else None
-              vp_params = [
-                  ('apkCachedPath', apk_path_decl),
-                  ('releaseTag', rel_tag_decl),
-                  ('updatedAt', updated_decl),
-              ]
-              vp_body = []
-              if 'repoFullName' not in vp_existing:
-                  if owner_field and repo_field and not re.search(r'\bVortexProject\s*\([^)]*\brepoFullName\s*=', combined_src, re.DOTALL) and not re.search(r'\.copy\s*\([^)]*\brepoFullName\s*=', combined_src, re.DOTALL):
-                      vp_body.append(('repoFullName', f'val repoFullName: String get() = listOf({owner_field}, {repo_field}).filter {{ it.isNotBlank() }}.joinToString("/")'))
-                  else:
-                      vp_params.insert(0, ('repoFullName', 'val repoFullName: String = ""'))
-
-              models_src = patch_data_class(models_src, 'VortexProject', vp_params, vp_body)
-
-              # 4) ApkDownloadState fields
-              proj_id_decl = 'val projectId: String? = null' if field_null_assigned('projectId') else 'val projectId: String = ""'
-              completed_decl = 'val completedFilePath: String? = null' if field_null_assigned('completedFilePath') else 'val completedFilePath: String = ""'
-              models_src = patch_data_class(models_src, 'ApkDownloadState', [
-                  ('projectId', proj_id_decl),
-                  ('fileName', 'val fileName: String = ""'),
-                  ('bytesDownloaded', 'val bytesDownloaded: Long = 0L'),
-                  ('totalBytes', 'val totalBytes: Long = -1L'),
-                  ('attempt', 'val attempt: Int = 1'),
-                  ('maxAttempts', 'val maxAttempts: Int = 4'),
-                  ('isResuming', 'val isResuming: Boolean = false'),
-                  ('completedFilePath', completed_decl),
-                  ('statusMessage', 'val statusMessage: String = ""'),
-              ])
-
-              models_path.write_text(models_src, encoding='utf-8')
-              print('Saved patched Models.kt')
-          else:
-              print('ERROR: Models.kt not found!')
-
-          # 5) Ensure exhaustive when expressions on LogLevel include WARN and AI
-          def patch_loglevel_whens(text, path_label):
-              has_wildcard = bool(re.search(r'\bimport\s+com\.vortexstudio\.ai\.model\.LogLevel\.\*', text))
-              if 'LogLevel' not in text:
-                  return text
-              changes = 0
-              # Find all when blocks
-              positions = [m.start() for m in re.finditer(r'\bwhen\b', text)]
-              # Process from end to start so edits do not shift earlier indices
-              for pos in reversed(positions):
-                  i = pos + 4
-                  n = len(text)
-                  while i < n and text[i].isspace():
-                      i += 1
-                  subj = ''
-                  if i < n and text[i] == '(':
-                      cp = find_matching(text, i, '(', ')')
-                      if cp == -1:
-                          continue
-                      subj = text[i + 1:cp]
-                      i = cp + 1
-                  while i < n and text[i].isspace():
-                      i += 1
-                  if i >= n or text[i] != '{':
+                  j = cp + 1
+                  while j < len(text) and text[j].isspace():
+                      j += 1
+                  if j >= len(text) or text[j] != '{':
                       continue
-                  cb = find_matching(text, i, '{', '}')
+                  cb = find_matching(text, j, '{', '}')
                   if cb == -1:
                       continue
-                  body = text[i + 1:cb]
-                  # Extract top-level branch headers before '->'
-                  headers = []
-                  j = 0
-                  bn = len(body)
-                  pd = bd = sd = 0
-                  seg_start = 0
-                  while j < bn:
-                      sk = skip_literal_or_comment(body, j)
-                      if sk is not None:
-                          j = sk
+                  body = text[j + 1:cb]
+                  # Extract top-level branches
+                  branches = {}
+                  has_else = False
+                  qualified_hits = 0
+                  unqualified_hits = 0
+                  first_rhs = None
+                  lines = body.splitlines(keepends=True)
+                  pos = 0
+                  p = b = k = 0
+                  i = 0
+                  n = len(body)
+                  while i < n:
+                      # skip leading whitespace/comments at depth 0
+                      while i < n and body[i].isspace():
+                          i += 1
+                      if i >= n:
+                          break
+                      if body[i] == '/' and i + 1 < n and body[i + 1] == '/':
+                          nl = body.find('\n', i + 2)
+                          i = n if nl == -1 else nl + 1
                           continue
-                      ch = body[j]
-                      if ch == '(':
-                          pd += 1
-                      elif ch == ')':
-                          pd = max(0, pd - 1)
-                      elif ch == '[':
-                          sd += 1
-                      elif ch == ']':
-                          sd = max(0, sd - 1)
-                      elif ch == '{':
-                          bd += 1
-                      elif ch == '}':
-                          bd = max(0, bd - 1)
-                          if bd == 0 and pd == 0 and sd == 0:
-                              seg_start = j + 1
-                      elif bd == 0 and pd == 0 and sd == 0 and ch == '\n':
-                          # Keep multi-line branch headers only if previous line ended with comma
-                          prev = body[seg_start:j].rstrip()
-                          if not prev.endswith(','):
-                              seg_start = j + 1
-                      elif bd == 0 and pd == 0 and sd == 0 and ch == ';':
-                          seg_start = j + 1
-                      elif bd == 0 and pd == 0 and sd == 0 and body.startswith('->', j):
-                          headers.append((seg_start, j, body[seg_start:j]))
-                          seg_start = j + 2
-                          j += 2
+                      if body[i] == '/' and i + 1 < n and body[i + 1] == '*':
+                          ce = body.find('*/', i + 2)
+                          i = n if ce == -1 else ce + 2
                           continue
-                      j += 1
-
-                  if not headers:
+                      # read LHS until top-level ->
+                      lhs_start = i
+                      arrow_idx = -1
+                      while i < n:
+                          ch = body[i]
+                          if ch == '/' and i + 1 < n and body[i + 1] == '/':
+                              nl = body.find('\n', i + 2)
+                              i = n if nl == -1 else nl + 1
+                              continue
+                          if ch == '/' and i + 1 < n and body[i + 1] == '*':
+                              ce = body.find('*/', i + 2)
+                              i = n if ce == -1 else ce + 2
+                              continue
+                          if ch == '"':
+                              i += 1
+                              while i < n:
+                                  if body[i] == '\\':
+                                      i += 2
+                                      continue
+                                  if body[i] == '"':
+                                      i += 1
+                                      break
+                                  i += 1
+                              continue
+                          if body.startswith('->', i) and p == 0 and b == 0 and k == 0:
+                              arrow_idx = i
+                              break
+                          if ch == '\n' and p == 0 and b == 0 and k == 0:
+                              break
+                          if ch == '(':
+                              p += 1
+                          elif ch == ')' and p > 0:
+                              p -= 1
+                          elif ch == '{':
+                              b += 1
+                          elif ch == '}' and b > 0:
+                              b -= 1
+                          elif ch == '[':
+                              k += 1
+                          elif ch == ']' and k > 0:
+                              k -= 1
+                          i += 1
+                      if arrow_idx == -1:
+                          if i < n and body[i] == '\n':
+                              i += 1
+                          continue
+                      lhs = strip_comments(body[lhs_start:arrow_idx]).strip()
+                      i = arrow_idx + 2
+                      while i < n and body[i] in ' \t':
+                          i += 1
+                      rhs_start = i
+                      if i < n and body[i] == '{':
+                          rb = find_matching(body, i, '{', '}')
+                          if rb == -1:
+                              break
+                          rhs = body[rhs_start:rb + 1].strip()
+                          i = rb + 1
+                      else:
+                          dp = db = dk = 0
+                          while i < n:
+                              ch = body[i]
+                              if ch == '/' and i + 1 < n and body[i + 1] == '/':
+                                  if dp == 0 and db == 0 and dk == 0:
+                                      break
+                                  nl = body.find('\n', i + 2)
+                                  i = n if nl == -1 else nl + 1
+                                  continue
+                              if ch == '/' and i + 1 < n and body[i + 1] == '*':
+                                  ce = body.find('*/', i + 2)
+                                  i = n if ce == -1 else ce + 2
+                                  continue
+                              if body.startswith('"""', i):
+                                  se = body.find('"""', i + 3)
+                                  i = n if se == -1 else se + 3
+                                  continue
+                              if ch == '"':
+                                  i += 1
+                                  while i < n:
+                                      if body[i] == '\\':
+                                          i += 2
+                                          continue
+                                      if body[i] == '"':
+                                          i += 1
+                                          break
+                                      i += 1
+                                  continue
+                              if ch == "'":
+                                  i += 1
+                                  while i < n:
+                                      if body[i] == '\\':
+                                          i += 2
+                                          continue
+                                      if body[i] == "'":
+                                          i += 1
+                                          break
+                                      i += 1
+                                  continue
+                              if ch == '(':
+                                  dp += 1
+                              elif ch == ')' and dp > 0:
+                                  dp -= 1
+                              elif ch == '{':
+                                  db += 1
+                              elif ch == '}' and db > 0:
+                                  db -= 1
+                              elif ch == '[':
+                                  dk += 1
+                              elif ch == ']' and dk > 0:
+                                  dk -= 1
+                              elif ch == ';' and dp == 0 and db == 0 and dk == 0:
+                                  break
+                              elif ch == '\n' and dp == 0 and db == 0 and dk == 0:
+                                  break
+                              i += 1
+                          rhs = body[rhs_start:i].strip().rstrip(';').strip()
+                          if i < n and body[i] == ';':
+                              i += 1
+                          elif i < n and body[i] == '/' and body.startswith('//', i):
+                              nl = body.find('\n', i + 2)
+                              i = n if nl == -1 else nl + 1
+                      if lhs == 'else':
+                          has_else = True
+                          continue
+                      if not rhs:
+                          continue
+                      if first_rhs is None:
+                          first_rhs = rhs
+                      for item in lhs.split(','):
+                          tok = item.strip()
+                          qm = re.fullmatch(rf'{re.escape(enum_name)}\.([A-Z][A-Z0-9_]*)', tok)
+                          if qm:
+                              name_tok = qm.group(1)
+                              if name_tok in all_known:
+                                  qualified_hits += 1
+                                  branches[name_tok] = rhs
+                          elif tok in all_known:
+                              unqualified_hits += 1
+                              branches[tok] = rhs
+                  if has_else or not first_rhs:
                       continue
-                  all_h = ' | '.join(h[2] for h in headers)
-                  if re.search(r'\belse\b', all_h):
+                  is_target = (qualified_hits >= 1) or (unqualified_hits >= 2)
+                  if not is_target:
                       continue
-                  is_loglevel_when = ('LogLevel.' in all_h) or (has_wildcard and 'level' in subj.lower() and ('WARNING' in all_h or 'INFO' in all_h))
-                  if not is_loglevel_when:
+                  use_qualified = qualified_hits >= 1
+                  still_missing = [mn for mn in missing_names if mn not in branches]
+                  if not still_missing:
                       continue
+                  line_start = text.rfind('\n', 0, cb)
+                  close_indent = text[line_start + 1:cb] if line_start != -1 else ''
+                  if not close_indent.isspace():
+                      close_indent = ''
+                  branch_indent = close_indent + '    '
+                  added = []
+                  for mn in still_missing:
+                      chosen = None
+                      for pref in preferred_fallbacks.get(mn, []):
+                          if pref in branches:
+                              chosen = branches[pref]
+                              break
+                      if chosen is None:
+                          chosen = first_rhs
+                      prefix = f'{enum_name}.{mn}' if use_qualified else mn
+                      added.append(f'{branch_indent}{prefix} -> {chosen}')
+                  edits.append((cb, '\n' + '\n'.join(added) + '\n' + close_indent))
+              for idx, ins in sorted(edits, key=lambda x: x[0], reverse=True):
+                  text = text[:idx] + ins + text[idx:]
+              return text, len(edits)
 
-                  warn_pat = r'\bLogLevel\.WARNING\b' if 'LogLevel.' in all_h else r'\bWARNING\b'
-                  info_pat = r'\bLogLevel\.INFO\b' if 'LogLevel.' in all_h else r'\bINFO\b'
-                  warn_check = r'\bLogLevel\.WARN\b' if 'LogLevel.' in all_h else r'\bWARN\b'
-                  ai_check = r'\bLogLevel\.AI\b' if 'LogLevel.' in all_h else r'\bAI\b'
-                  warn_repl = 'LogLevel.WARNING, LogLevel.WARN' if 'LogLevel.' in all_h else 'WARNING, WARN'
-                  ai_repl = 'LogLevel.INFO, LogLevel.AI' if 'LogLevel.' in all_h else 'INFO, AI'
+          kt_files = sorted(src_root.rglob('*.kt'))
+          all_kt_texts = [p.read_text(encoding='utf-8') for p in kt_files]
+          models_text = models_path.read_text(encoding='utf-8')
+          vm_text = vm_path.read_text(encoding='utf-8')
 
-                  has_warn = bool(re.search(warn_check, all_h))
-                  has_ai = bool(re.search(ai_check, all_h))
+          # 1. Patch enums BuildStatus, LogLevel, LogFilter
+          build_status_fallbacks = {
+              'GENERATING': ['BUILDING', 'RUNNING', 'IN_PROGRESS', 'QUEUED', 'IDLE'],
+              'PUSHING': ['DEPLOYING', 'UPLOADING', 'BUILDING', 'RUNNING', 'IDLE'],
+              'SUCCESS': ['SUCCEEDED', 'COMPLETED', 'DONE', 'IDLE'],
+              'FAILED': ['ERROR', 'FAILURE', 'CANCELLED', 'IDLE'],
+          }
+          log_level_fallbacks = {
+              'BUILD': ['INFO', 'DEBUG', 'LOG'],
+              'GIT': ['INFO', 'DEBUG', 'LOG'],
+          }
+          log_filter_fallbacks = {
+              'BUILD': ['ALL', 'INFO'],
+              'GIT': ['ALL', 'INFO'],
+          }
+          models_text, bs_existing, bs_missing = patch_enum(
+              models_text, 'BuildStatus', ['GENERATING', 'PUSHING', 'SUCCESS', 'FAILED'], all_kt_texts, build_status_fallbacks
+          )
+          models_text, ll_existing, ll_missing = patch_enum(
+              models_text, 'LogLevel', ['BUILD', 'GIT'], all_kt_texts, log_level_fallbacks
+          )
+          models_text, lf_existing, lf_missing = patch_enum(
+              models_text, 'LogFilter', [], all_kt_texts, log_filter_fallbacks
+          )
 
-                  edits = []
-                  for hs, he, htxt in headers:
-                      if not has_warn:
-                          wm = re.search(warn_pat, htxt)
-                          if wm:
-                              edits.append((hs + wm.start(), hs + wm.end(), warn_repl))
-                              has_warn = True
-                      if not has_ai:
-                          im = re.search(info_pat, htxt)
-                          if im:
-                              edits.append((hs + im.start(), hs + im.end(), ai_repl))
-                              has_ai = True
+          # 2. Patch TimeoutMode / VortexDefaults for launcherSeconds & standardSeconds
+          all_combined = '\n'.join(all_kt_texts)
+          receivers = {}
+          for m in re.finditer(r'\b([A-Za-z_]\w*)\.(launcherSeconds|standardSeconds)\b', all_combined):
+              receivers.setdefault(m.group(1), set()).add(m.group(2))
+          print('DEBUG: timeout receivers =', receivers)
 
-                  if edits:
-                      new_body = body
-                      for es, ee, erepl in sorted(edits, reverse=True):
-                          new_body = new_body[:es] + erepl + new_body[ee:]
-                          changes += 1
-                      text = text[:i + 1] + new_body + text[cb:]
-              if changes:
-                  print(f'PATCHED {path_label}: updated {changes} LogLevel when branch(es)')
-              return text
+          def add_companion_consts(text, kind_pattern, obj_name, const_defs):
+              info = find_decl(text, kind_pattern, obj_name)
+              if not info:
+                  print(f'WARN: {obj_name} not found for consts {const_defs}')
+                  return text
+              if kind_pattern.startswith('object'):
+                  if not info['body']:
+                      return text
+                  bo, bc = info['body']
+                  body = text[bo + 1:bc]
+                  to_add = [f'    const val {k}: Long = {v}' for k, v in const_defs.items() if not re.search(rf'\bval\s+{re.escape(k)}\b', body)]
+                  if not to_add:
+                      return text
+                  print(f'PATCHED: {obj_name} added consts {list(const_defs.keys())}')
+                  return text[:bc] + '\n' + '\n'.join(to_add) + '\n' + text[bc:]
+              # enum class or class
+              if not info['body']:
+                  return text
+              bo, bc = info['body']
+              body = text[bo + 1:bc]
+              to_add = [f'        const val {k}: Long = {v}' for k, v in const_defs.items() if not re.search(rf'\bval\s+{re.escape(k)}\b', body)]
+              if not to_add:
+                  return text
+              comp = re.search(r'\bcompanion\s+object\b[^{]*\{', body)
+              if comp:
+                  c_open = bo + 1 + comp.end() - 1
+                  c_close = find_matching(text, c_open, '{', '}')
+                  if c_close != -1:
+                      print(f'PATCHED: {obj_name}.Companion added consts {list(const_defs.keys())}')
+                      return text[:c_close] + '\n' + '\n'.join(to_add) + '\n    ' + text[c_close:]
+              # need semicolon after enum entries if none exists
+              semi = find_top_level_char(body, 0, len(body), ';')
+              if semi == -1:
+                  last_tok = find_last_code_token(text, bo + 1, bc)
+                  if last_tok != -1 and text[last_tok] != ';':
+                      text = text[:last_tok + 1] + ';' + text[last_tok + 1:]
+                      bc += 1
+              comp_block = '\n    companion object {\n' + '\n'.join(to_add) + '\n    }\n'
+              print(f'PATCHED: {obj_name} added companion object consts {list(const_defs.keys())}')
+              return text[:bc] + comp_block + text[bc:]
 
-          for kt in sorted(src_root.rglob('*.kt')):
-              orig = kt.read_text(encoding='utf-8')
-              updated = patch_loglevel_whens(orig, str(kt))
-              if updated != orig:
-                  kt.write_text(updated, encoding='utf-8')
+          timeout_consts = {'standardSeconds': '600L', 'launcherSeconds': '1800L'}
+          if 'TimeoutMode' in receivers or not receivers:
+              models_text = add_companion_consts(models_text, 'enum\\s+class', 'TimeoutMode', timeout_consts)
+          if 'VortexDefaults' in receivers:
+              models_text = add_companion_consts(models_text, 'object', 'VortexDefaults', timeout_consts)
+          instance_receivers = [r for r in receivers if r not in ('TimeoutMode', 'VortexDefaults')]
+          if instance_receivers:
+              tinfo = find_decl(models_text, 'enum\\s+class', 'TimeoutMode')
+              if tinfo and tinfo['body']:
+                  bo, bc = tinfo['body']
+                  tbody = models_text[bo + 1:bc]
+                  props = []
+                  for k, v in timeout_consts.items():
+                      if not re.search(rf'\bval\s+{re.escape(k)}\s*:\s*Long\s+get\(\)', tbody):
+                          props.append(f'    val {k}: Long get() = {v}')
+                  if props:
+                      semi = find_top_level_char(tbody, 0, len(tbody), ';')
+                      if semi == -1:
+                          last_tok = find_last_code_token(models_text, bo + 1, bc)
+                          if last_tok != -1 and models_text[last_tok] != ';':
+                              models_text = models_text[:last_tok + 1] + ';' + models_text[last_tok + 1:]
+                              bc += 1
+                      models_text = models_text[:bc] + '\n' + '\n'.join(props) + '\n' + models_text[bc:]
+                      print(f'PATCHED: TimeoutMode added instance getters for {instance_receivers}')
 
-          # Diagnostics for build log visibility
-          def dump_lines(p, start, end):
-              if not p.exists():
-                  return
-              lines = p.read_text(encoding='utf-8').splitlines()
-              print(f'--- {p} ({start}-{min(end, len(lines))}) ---')
-              for idx in range(max(1, start), min(end, len(lines)) + 1):
-                  print(f'{idx}: {lines[idx - 1]}')
+          # 3. Patch VortexProject data class
+          vp_info = find_decl(models_text, 'data\\s+class', 'VortexProject')
+          existing_vp_params = {}
+          if vp_info and vp_info['ctor']:
+              co, cc = vp_info['ctor']
+              ctor_text = models_text[co + 1:cc]
+              for _, _, raw in split_top_level(ctor_text, ','):
+                  pm = re.search(r'\b(?:val|var)\s+([A-Za-z_]\w*)\s*:\s*([^=,]+)', strip_comments(raw))
+                  if pm:
+                      existing_vp_params[pm.group(1)] = pm.group(2).strip()
+              print('DEBUG: existing VortexProject params =', existing_vp_params)
 
-          dump_lines(live_path, 65, 115)
+              desired = [
+                  ('name', 'String', 'repoName' if 'repoName' in existing_vp_params else '""'),
+                  ('modelUsed', 'String', '""'),
+                  ('summary', 'String', '""'),
+                  ('errorMessage', 'String', '""'),
+                  ('filesCount', 'Int', '0'),
+                  ('lastCommitUrl', 'String', '""'),
+                  ('lastWorkflowUrl', 'String', '""'),
+              ]
+              to_insert = []
+              for pname, ptype, pdef in desired:
+                  if pname in existing_vp_params:
+                      continue
+                  if ptype == 'String' and re.search(rf'\b{re.escape(pname)}\s*=\s*null\b', vm_text):
+                      ptype = 'String?'
+                      pdef = 'null'
+                  to_insert.append(f'    val {pname}: {ptype} = {pdef}')
+                  existing_vp_params[pname] = ptype
+              if to_insert:
+                  last_tok = find_last_code_token(models_text, co + 1, cc)
+                  ins = '\n' + ',\n'.join(to_insert) + '\n'
+                  if last_tok != -1 and models_text[last_tok] not in (',', '('):
+                      models_text = models_text[:last_tok + 1] + ',' + models_text[last_tok + 1:]
+                      cc += 1
+                  models_text = models_text[:cc] + ins + models_text[cc:]
+                  print(f'PATCHED: VortexProject added params: {to_insert}')
+          else:
+              print('WARN: data class VortexProject not found')
+
+          models_path.write_text(models_text, encoding='utf-8')
+
+          # 4. Fix String -> Long mismatches in VortexViewModel.kt for VortexProject / copy calls
+          long_params = {k for k, v in existing_vp_params.items() if v.strip().rstrip('?') == 'Long'}
+          string_funs = set(re.findall(r'\bfun\s+([A-Za-z_]\w*)\s*\([^)]*\)\s*:\s*String\b', vm_text))
+          string_vars = set(re.findall(r'\b(?:val|var)\s+([A-Za-z_]\w*)\s*:\s*String\??\b', vm_text))
+          for m in re.finditer(r'\bval\s+([A-Za-z_]\w*)\s*=\s*([^\n]+)', vm_text):
+              vname, vrhs = m.group(1), m.group(2).strip()
+              if 'format(' in vrhs or vrhs.startswith('"') or vrhs.endswith('.toString()'):
+                  string_vars.add(vname)
+          print('DEBUG: VortexProject Long params =', long_params, 'string_funs =', string_funs)
+
+          vp_marker_params = {'status', 'modelUsed', 'errorMessage', 'filesCount', 'lastCommitUrl', 'lastWorkflowUrl', 'summary', 'updatedAt', 'name'}
+
+          def looks_like_string_expr(expr):
+              e = expr.strip()
+              if not e:
+                  return False
+              if e.startswith('"') or e.endswith('.toString()') or 'format(' in e or 'SimpleDateFormat' in e:
+                  return True
+              if e in string_vars:
+                  return True
+              fm = re.fullmatch(r'([A-Za-z_]\w*)\s*\(.*\)', e)
+              if fm and fm.group(1) in string_funs:
+                  return True
+              if any(tok in e for tok in ('nowTimestamp', 'nowIso', 'nowLabel', 'nowStr', 'timestampLabel', 'formattedTime')):
+                  return True
+              return False
+
+          vm_edits = []
+          for cm in re.finditer(r'(?:\bVortexProject|\.copy)\s*\(', vm_text):
+              open_p = cm.end() - 1
+              close_p = find_matching(vm_text, open_p, '(', ')')
+              if close_p == -1:
+                  continue
+              is_ctor = cm.group(0).lstrip().startswith('VortexProject')
+              args_text = vm_text[open_p + 1:close_p]
+              parts = split_top_level(args_text, ',')
+              named_keys = set()
+              for _, _, raw in parts:
+                  km = re.match(r'\s*([A-Za-z_]\w*)\s*=', raw)
+                  if km:
+                      named_keys.add(km.group(1))
+              if not is_ctor and len(named_keys & vp_marker_params) == 0:
+                  continue
+              # Fix String assigned to Long param
+              for s_off, e_off, raw in parts:
+                  am = re.match(r'(\s*)([A-Za-z_]\w*)(\s*=\s*)([\s\S]*?)(\s*)$', raw)
+                  if not am:
+                      continue
+                  lead, key, eq, val, trail = am.groups()
+                  if key in long_params and looks_like_string_expr(val):
+                      val_start = open_p + 1 + s_off + len(lead) + len(key) + len(eq)
+                      val_end = val_start + len(val)
+                      vm_edits.append((val_start, val_end, 'System.currentTimeMillis()'))
+                      print(f'PATCHED: VortexViewModel {key} = {val!r} -> System.currentTimeMillis()')
+              # If constructor passes name = <simpleVar> and not repoName, also pass repoName
+              if is_ctor and 'repoName' in existing_vp_params and 'name' in named_keys and 'repoName' not in named_keys:
+                  for s_off, e_off, raw in parts:
+                      am = re.match(r'(\s*)name(\s*=\s*)([A-Za-z_][\w.]*)(\s*)$', raw)
+                      if am:
+                          ins_pos = open_p + 1 + e_off
+                          vm_edits.append((ins_pos, ins_pos, f',\n{am.group(1)}repoName{am.group(2)}{am.group(3)}'))
+                          print(f'PATCHED: VortexViewModel added repoName = {am.group(3)} alongside name')
+                          break
+
+          for s_idx, e_idx, rep in sorted(vm_edits, key=lambda x: x[0], reverse=True):
+              vm_text = vm_text[:s_idx] + rep + vm_text[e_idx:]
+          vm_path.write_text(vm_text, encoding='utf-8')
+
+          # 5. Ensure when expressions across all .kt files are exhaustive for any newly added enum values
+          for kt in kt_files:
+              txt = kt.read_text(encoding='utf-8')
+              orig = txt
+              total_when = 0
+              txt, c1 = ensure_when_exhaustive(txt, 'BuildStatus', bs_existing, bs_missing, build_status_fallbacks)
+              txt, c2 = ensure_when_exhaustive(txt, 'LogLevel', ll_existing, ll_missing, log_level_fallbacks)
+              txt, c3 = ensure_when_exhaustive(txt, 'LogFilter', lf_existing, lf_missing, log_filter_fallbacks)
+              total_when = c1 + c2 + c3
+              if txt != orig:
+                  kt.write_text(txt, encoding='utf-8')
+                  print(f'PATCHED: {kt} updated {total_when} when block(s) for exhaustiveness')
+
+          # Print brief context around line 600-615 of VortexViewModel.kt for diagnostics
+          vm_lines = vm_path.read_text(encoding='utf-8').splitlines()
+          print('--- VortexViewModel.kt lines 590-615 ---')
+          for ln in range(589, min(615, len(vm_lines))):
+              print(f'{ln + 1}: {vm_lines[ln]}')
           PY
 
-      - name: Ensure Gradle Wrapper and Permissions
-        run: |
-          if [ ! -f gradlew ] || [ ! -f gradle/wrapper/gradle-wrapper.jar ] || ! grep -q "gradle-8.9" gradle/wrapper/gradle-wrapper.properties 2>/dev/null; then
-            gradle wrapper --gradle-version 8.9
-          fi
-          chmod +x gradlew
+      - name: Build Signed Release APK
+        run: gradle assembleRelease --no-daemon --stacktrace
 
-      - name: Build Android APK (com.vortexstudio.ai)
+      - name: Locate APK & Compute Checksum
+        id: apk_info
         run: |
-          if [ -n "$KEYSTORE_FILE" ] && [ -f "$KEYSTORE_FILE" ]; then
-            echo "Building signed release APK..."
-            ./gradlew assembleRelease --stacktrace --no-daemon
-            APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          else
-            echo "Building debug APK..."
-            ./gradlew assembleDebug --stacktrace --no-daemon
-            APK_PATH=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" ! -name "*unsigned*" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            APK_PATH=$(find app/build/outputs/apk -name "*.apk" | head -n 1)
           fi
-          if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ]; then
-            echo "ERROR: APK output not found!"
+          if [ -z "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
+            echo "ERROR: No APK file found after build!"
             exit 1
           fi
-          cp "$APK_PATH" VortexStudio.apk
-          sha256sum VortexStudio.apk > VortexStudio.apk.sha256
-          ls -lh VortexStudio.apk VortexStudio.apk.sha256
+          cp "$APK_PATH" "$GITHUB_WORKSPACE/VortexStudio.apk"
+          sha256sum "$GITHUB_WORKSPACE/VortexStudio.apk" > "$GITHUB_WORKSPACE/VortexStudio.apk.sha256"
+          echo "Using APK: $APK_PATH"
+          cat "$GITHUB_WORKSPACE/VortexStudio.apk.sha256"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -702,12 +934,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v1.0.${{ github.run_number }}"
-          NOTES="Automated Vortex Studio build (${TAG}) — commit ${{ github.sha }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" VortexStudio.apk VortexStudio.apk.sha256 --clobber
           else
             gh release create "$TAG" VortexStudio.apk VortexStudio.apk.sha256 \
               --title "Vortex Studio $TAG" \
-              --notes "$NOTES" \
+              --notes "Automated Android APK build for run #${{ github.run_number }}." \
               --latest
           fi
