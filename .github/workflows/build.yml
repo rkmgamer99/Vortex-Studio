@@ -7,6 +7,9 @@ on:
     branches: [ "main", "master" ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -66,11 +69,30 @@ jobs:
           test -s "$APK_SOURCE"
           cp "$APK_SOURCE" VortexStudio.apk
           test -s VortexStudio.apk
+          sha256sum VortexStudio.apk
           ls -lh VortexStudio.apk
 
-      - name: Upload VortexStudio.apk
+      - name: Upload VortexStudio.apk Artifact
         uses: actions/upload-artifact@v4
         with:
           name: VortexStudio
           path: VortexStudio.apk
           if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach VortexStudio.apk to GitHub Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          NOTES="Automated build #${{ github.run_number }} for com.vortexstudio.ai (VortexStudio.apk)."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" VortexStudio.apk --clobber
+          else
+            gh release create "$TAG" VortexStudio.apk \
+              --title "Vortex Studio $TAG" \
+              --notes "$NOTES" \
+              --target "${{ github.sha }}" \
+              --latest
+          fi
