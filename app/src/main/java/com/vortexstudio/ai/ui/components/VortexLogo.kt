@@ -41,7 +41,7 @@ fun VortexLogo(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 4800, easing = LinearEasing),
+                animation = tween(durationMillis = 4400, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "vortex_angle"
@@ -51,33 +51,56 @@ fun VortexLogo(
         0f
     }
 
-    val arcColorsPrimary = remember(primary, secondary) { listOf(primary, secondary) }
-    val arcColorsSecondary = remember(primary, secondary) { listOf(secondary, primary) }
-    val glowBrush = remember(primary, secondary) {
-        Brush.radialGradient(listOf(primary.copy(alpha = 0.34f), secondary.copy(alpha = 0.16f), Color.Transparent))
+    val arcPrimary = remember(primary, secondary) { Brush.linearGradient(listOf(primary, secondary)) }
+    val arcSecondary = remember(primary, secondary) { Brush.linearGradient(listOf(secondary, primary)) }
+    val arcHalo = remember(primary, secondary) {
+        Brush.radialGradient(
+            listOf(
+                primary.copy(alpha = 0.42f),
+                secondary.copy(alpha = 0.22f),
+                Color.Transparent
+            )
+        )
+    }
+    val coreGlow = remember(primary, secondary) {
+        Brush.radialGradient(
+            listOf(
+                Color.White.copy(alpha = 0.96f),
+                primary.copy(alpha = 0.85f),
+                secondary.copy(alpha = 0.15f),
+                Color.Transparent
+            )
+        )
     }
 
     Canvas(modifier = modifier.size(size)) {
-        val minDim = this.size.minDimension
+        val minDim = this.size.minDimension.coerceAtLeast(1f)
         val center = Offset(this.size.width / 2f, this.size.height / 2f)
 
         drawCircle(
-            brush = glowBrush,
-            radius = minDim * 0.5f,
+            brush = arcHalo,
+            radius = minDim * 0.50f,
             center = center
         )
 
+        drawCircle(
+            color = Color.White.copy(alpha = 0.10f),
+            radius = minDim * 0.44f,
+            center = center,
+            style = Stroke(width = minDim * 0.018f)
+        )
+
         rotate(degrees = rotation, pivot = center) {
-            val outerR = minDim * 0.39f
-            val midR = minDim * 0.275f
-            val innerR = minDim * 0.165f
+            val outerR = minDim * 0.38f
+            val midR = minDim * 0.265f
+            val innerR = minDim * 0.155f
 
             val strokeOuter = Stroke(width = minDim * 0.082f, cap = StrokeCap.Round)
             val strokeMid = Stroke(width = minDim * 0.068f, cap = StrokeCap.Round)
-            val strokeInner = Stroke(width = minDim * 0.055f, cap = StrokeCap.Round)
+            val strokeInner = Stroke(width = minDim * 0.052f, cap = StrokeCap.Round)
 
             drawArc(
-                brush = Brush.linearGradient(arcColorsPrimary),
+                brush = arcPrimary,
                 startAngle = -15f,
                 sweepAngle = 148f,
                 useCenter = false,
@@ -86,7 +109,7 @@ fun VortexLogo(
                 style = strokeOuter
             )
             drawArc(
-                brush = Brush.linearGradient(arcColorsSecondary),
+                brush = arcSecondary,
                 startAngle = 165f,
                 sweepAngle = 148f,
                 useCenter = false,
@@ -96,7 +119,7 @@ fun VortexLogo(
             )
 
             drawArc(
-                brush = Brush.linearGradient(arcColorsSecondary),
+                brush = arcSecondary,
                 startAngle = 32f,
                 sweepAngle = 132f,
                 useCenter = false,
@@ -105,7 +128,7 @@ fun VortexLogo(
                 style = strokeMid
             )
             drawArc(
-                brush = Brush.linearGradient(arcColorsPrimary),
+                brush = arcPrimary,
                 startAngle = 212f,
                 sweepAngle = 132f,
                 useCenter = false,
@@ -116,8 +139,8 @@ fun VortexLogo(
 
             drawArc(
                 color = Color.White.copy(alpha = 0.88f),
-                startAngle = 95f,
-                sweepAngle = 175f,
+                startAngle = -55f,
+                sweepAngle = 110f,
                 useCenter = false,
                 topLeft = Offset(center.x - innerR, center.y - innerR),
                 size = Size(innerR * 2f, innerR * 2f),
@@ -125,9 +148,27 @@ fun VortexLogo(
             )
         }
 
+        rotate(degrees = -rotation * 0.6f, pivot = center) {
+            val innerAccentR = minDim * 0.155f
+            drawArc(
+                color = primary.copy(alpha = 0.72f),
+                startAngle = 125f,
+                sweepAngle = 92f,
+                useCenter = false,
+                topLeft = Offset(center.x - innerAccentR, center.y - innerAccentR),
+                size = Size(innerAccentR * 2f, innerAccentR * 2f),
+                style = Stroke(width = minDim * 0.040f, cap = StrokeCap.Round)
+            )
+        }
+
         drawCircle(
-            color = primary,
-            radius = minDim * 0.055f,
+            brush = coreGlow,
+            radius = minDim * 0.135f,
+            center = center
+        )
+        drawCircle(
+            color = Color.White,
+            radius = minDim * 0.052f,
             center = center
         )
     }
