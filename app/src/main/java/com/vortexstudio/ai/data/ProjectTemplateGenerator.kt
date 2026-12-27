@@ -22,6 +22,7 @@ object ProjectTemplateGenerator {
             javaRuntime = config.selectedJavaRuntime,
             universalMode = config.universalMode
         )
+        val toolchainSummary = "Java ${toolchain.javaVersion} (bytecode release ${toolchain.bytecodeTarget}) with Gradle ${toolchain.gradleVersion}"
         return when (mode) {
             BuildMode.ANDROID_APP, BuildMode.MY_EDITION -> """
                 REQUIRED CI & PERSISTENT SIGNING KEYSTORE:
@@ -50,42 +51,39 @@ object ProjectTemplateGenerator {
                     - Target ${config.pluginPlatform.label} in UNIVERSAL MODE (broad multi-version compatibility across Minecraft 1.16.5 – 1.21.11 / 26.x).
                     - Use conservative, cross-version-safe Bukkit/Spigot/Paper APIs, runtime version detection/reflection adapters for version-specific hooks (materials, sounds, particles, chat components), and declare api-version: '1.16' in plugin.yml for wide compatibility.
                     - Do NOT rely on NMS internals or removed experimental APIs that break across MC versions.
-                    - Compile with Java ${toolchain.javaVersion} toolchain targeting bytecode release ${toolchain.bytecodeTarget} (--release ${toolchain.bytecodeTarget}) and Gradle ${toolchain.gradleVersion} so the JAR runs seamlessly on Java 17, 21, and 25 servers.
-                    - Generate .github/workflows/build.yml with actions/setup-java@v4 (java-version: "${toolchain.javaVersion}", distribution: "temurin") and gradle/actions/setup-gradle@v4 (gradle-version: "${toolchain.gradleVersion}"), set env UNIVERSAL_MODE: "true", build the plugin JAR, upload via actions/upload-artifact@v4, and attach JAR + SHA-256 to a GitHub Release.
+                    - Compile with $toolchainSummary so the JAR runs seamlessly on Java 17, 21, and 25 servers.
+                    - Generate .github/workflows/build.yml with actions/setup-java@v4 (java-version: "${toolchain.javaVersion}", distribution: "temurin") and gradle/actions/setup-gradle@v4 (gradle-version: "${toolchain.gradleVersion}") that builds the JAR, uploads it via actions/upload-artifact@v4, and attaches it to a GitHub Release.
                 """.trimIndent()
             } else {
                 """
-                    REQUIRED MINECRAFT PLUGIN CI & EXACT JAVA TOOLCHAIN:
+                    REQUIRED TARGETED MINECRAFT PLUGIN ARCHITECTURE & CI:
                     - Target ${config.pluginPlatform.label} for Minecraft ${config.minecraftVersion}.
-                    - Use EXACT Java ${toolchain.javaVersion} (${toolchain.javaRuntime.label}) and Gradle ${toolchain.gradleVersion} (${toolchain.compatibilityNote}).
-                    - Configure Java toolchain languageVersion = JavaLanguageVersion.of(${toolchain.javaVersion}), sourceCompatibility = JavaVersion.VERSION_${toolchain.javaVersion}, and targetCompatibility = JavaVersion.VERSION_${toolchain.javaVersion}.
-                    - Generate .github/workflows/build.yml with actions/setup-java@v4 (java-version: "${toolchain.javaVersion}", distribution: "temurin") and gradle/actions/setup-gradle@v4 (gradle-version: "${toolchain.gradleVersion}"), builds the plugin JAR, uploads via actions/upload-artifact@v4, and attaches the JAR + SHA-256 to a GitHub Release.
+                    - Configure plugin.yml with valid main class, name, version, and matching api-version.
+                    - Compile with $toolchainSummary.
+                    - Generate .github/workflows/build.yml with actions/setup-java@v4 (java-version: "${toolchain.javaVersion}", distribution: "temurin") and gradle/actions/setup-gradle@v4 (gradle-version: "${toolchain.gradleVersion}") that builds the JAR, uploads it via actions/upload-artifact@v4, and attaches it to a GitHub Release.
                 """.trimIndent()
             }
 
             BuildMode.MOD -> if (config.universalMode) {
                 """
-                    REQUIRED UNIVERSAL MULTI-VERSION MINECRAFT MOD ARCHITECTURE & CI:
-                    - Target ${config.modLoader.label} in UNIVERSAL MODE (broad multi-version compatibility across Minecraft 1.16.5 – 1.21.11 / 26.x).
-                    - Architect clean version-abstraction interfaces so core gameplay logic is decoupled from Minecraft version-specific registries/rendering/networking APIs.
-                    - Declare wide compatible version metadata (fabric.mod.json / mods.toml / neoforge.mods.toml) and document any version-specific adapter entrypoints cleanly.
-                    - Compile with Java ${toolchain.javaVersion} toolchain targeting bytecode release ${toolchain.bytecodeTarget} (--release ${toolchain.bytecodeTarget}) and Gradle ${toolchain.gradleVersion} for maximum cross-runtime portability.
-                    - Generate .github/workflows/build.yml with actions/setup-java@v4 (java-version: "${toolchain.javaVersion}", distribution: "temurin") and gradle/actions/setup-gradle@v4 (gradle-version: "${toolchain.gradleVersion}"), set env UNIVERSAL_MODE: "true", build the mod JAR, upload via actions/upload-artifact@v4, and attach JAR + SHA-256 to a GitHub Release.
+                    REQUIRED UNIVERSAL MINECRAFT MOD ARCHITECTURE & CI:
+                    - Target ${mode.targetTag} in UNIVERSAL MODE for Minecraft ${config.minecraftVersion} with clean, version-safe hooks.
+                    - Compile with $toolchainSummary.
+                    - Generate .github/workflows/build.yml with actions/setup-java@v4 (java-version: "${toolchain.javaVersion}", distribution: "temurin") and gradle/actions/setup-gradle@v4 (gradle-version: "${toolchain.gradleVersion}") that builds the mod JAR, uploads it via actions/upload-artifact@v4, and attaches it to a GitHub Release.
                 """.trimIndent()
             } else {
                 """
-                    REQUIRED MINECRAFT MOD CI & EXACT JAVA TOOLCHAIN:
-                    - Target ${config.modLoader.label} for Minecraft ${config.minecraftVersion}.
-                    - Use EXACT Java ${toolchain.javaVersion} (${toolchain.javaRuntime.label}) and Gradle ${toolchain.gradleVersion} (${toolchain.compatibilityNote}).
-                    - Configure Java toolchain languageVersion = JavaLanguageVersion.of(${toolchain.javaVersion}), sourceCompatibility = JavaVersion.VERSION_${toolchain.javaVersion}, and targetCompatibility = JavaVersion.VERSION_${toolchain.javaVersion}.
-                    - Generate .github/workflows/build.yml with actions/setup-java@v4 (java-version: "${toolchain.javaVersion}", distribution: "temurin") and gradle/actions/setup-gradle@v4 (gradle-version: "${toolchain.gradleVersion}"), builds the mod JAR, uploads via actions/upload-artifact@v4, and attaches the mod JAR + SHA-256 to a GitHub Release.
+                    REQUIRED TARGETED MINECRAFT MOD ARCHITECTURE & CI:
+                    - Target ${mode.targetTag} for Minecraft ${config.minecraftVersion}.
+                    - Compile with $toolchainSummary.
+                    - Generate .github/workflows/build.yml with actions/setup-java@v4 (java-version: "${toolchain.javaVersion}", distribution: "temurin") and gradle/actions/setup-gradle@v4 (gradle-version: "${toolchain.gradleVersion}") that builds the mod JAR, uploads it via actions/upload-artifact@v4, and attaches it to a GitHub Release.
                 """.trimIndent()
             }
 
             BuildMode.SCRIPT -> """
-                REQUIRED SCRIPT AUTOMATION CI:
-                - Target ${config.scriptRuntime.label} runtime.
-                - Generate .github/workflows/build.yml that runs syntax/lint checks, executes tests, archives the script bundle, uploads via actions/upload-artifact@v4, and attaches it to a GitHub Release.
+                REQUIRED SCRIPT & AUTOMATION PACKAGING & CI:
+                - Target ${mode.targetTag} with clean CLI entrypoints, dependency manifest (requirements.txt / package.json if needed), and clear README usage instructions.
+                - Generate .github/workflows/build.yml that validates/lints the script, packages release archives, uploads artifacts via actions/upload-artifact@v4, and creates a GitHub Release.
             """.trimIndent()
         }
     }
