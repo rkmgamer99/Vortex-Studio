@@ -30,7 +30,6 @@ import com.vortexstudio.ai.model.GradientThemeConfig
 import com.vortexstudio.ai.model.LogEntry
 import com.vortexstudio.ai.model.LogFilter
 import com.vortexstudio.ai.model.LogLevel
-import com.vortexstudio.ai.model.MinecraftJavaMapper
 import com.vortexstudio.ai.model.ModLoader
 import com.vortexstudio.ai.model.PluginPlatform
 import com.vortexstudio.ai.model.ScriptRuntime
@@ -116,20 +115,27 @@ class VortexViewModel(
     val uiState: StateFlow<VortexUiState> = _uiState.asStateFlow()
 
     init {
-        addLog(LogLevel.OK, "Vortex Studio initialized with dual gradient accent engine & Gemini priority queue.")
+        appendLog(LogLevel.INFO, "Vortex Studio ready • Primary model: ${_uiState.value.activeModel}")
+        appendLog(
+            LogLevel.API,
+            "Priority queue (${_uiState.value.modelPriorityOrder.size}): ${_uiState.value.modelPriorityOrder.joinToString(" -> ")}"
+        )
     }
 
     fun selectTab(tab: VortexTab) {
-        sfx.play(SfxType.TAB_SWITCH)
-        _uiState.update { it.copy(selectedTab = tab) }
+        if (_uiState.value.selectedTab != tab) {
+            sfx.play(SfxType.TAB_SWITCH)
+            _uiState.update { it.copy(selectedTab = tab) }
+        }
     }
 
     fun selectWorkspaceGroup(group: WorkspaceGroup) {
         sfx.play(SfxType.BUTTON_TAP)
+        val current = _uiState.value.selectedMode
         val targetMode = when (group) {
             WorkspaceGroup.MINECRAFT_PLUGIN -> BuildMode.PLUGIN
             WorkspaceGroup.MINECRAFT_MOD -> BuildMode.MOD
-            WorkspaceGroup.APP_GAME -> BuildMode.ANDROID_APP
+            WorkspaceGroup.APP_GAME -> if (current == BuildMode.GODOT_GAME) BuildMode.GODOT_GAME else BuildMode.ANDROID_APP
             WorkspaceGroup.SCRIPT_AUTOMATION -> BuildMode.SCRIPT
             WorkspaceGroup.MY_EDITION -> BuildMode.MY_EDITION
         }
@@ -141,485 +147,501 @@ class VortexViewModel(
         _uiState.update { it.copy(selectedMode = mode) }
     }
 
-    fun setRepoName(name: String) {
-        _uiState.update { it.copy(repoNameInput = name) }
-    }
-
-    fun setPrompt(prompt: String) {
-        _uiState.update { it.copy(promptInput = prompt) }
-    }
-
     fun selectPluginPlatform(platform: PluginPlatform) {
-        sfx.play(SfxType.BUTTON_TAP)
-        _uiState.update {
-            val cfg = it.workspaceConfig.copy(pluginPlatform = platform)
-            prefs.saveWorkspaceConfig(cfg)
-            it.copy(workspaceConfig = cfg)
-        }
+        updateWorkspaceConfig { it.copy(pluginPlatform = platform) }
     }
 
     fun selectModLoader(loader: ModLoader) {
-        sfx.play(SfxType.BUTTON_TAP)
-        _uiState.update {
-            val cfg = it.workspaceConfig.copy(modLoader = loader)
-            prefs.saveWorkspaceConfig(cfg)
-            it.copy(workspaceConfig = cfg)
-        }
+        updateWorkspaceConfig { it.copy(modLoader = loader) }
     }
 
-    fun selectMinecraftVersion(ver: String) {
-        sfx.play(SfxType.BUTTON_TAP)
-        _uiState.update {
-            val cfg = it.workspaceConfig.copy(minecraftVersion = ver)
-            prefs.saveWorkspaceConfig(cfg)
-            it.copy(workspaceConfig = cfg)
-        }
+    fun selectMinecraftVersion(version: String) {
+        updateWorkspaceConfig { it.copy(minecraftVersion = version) }
     }
 
     fun selectScriptRuntime(runtime: ScriptRuntime) {
-        sfx.play(SfxType.BUTTON_TAP)
-        _uiState.update {
-            val cfg = it.workspaceConfig.copy(scriptRuntime = runtime)
-            prefs.saveWorkspaceConfig(cfg)
-            it.copy(workspaceConfig = cfg)
-        }
+        updateWorkspaceConfig { it.copy(scriptRuntime = runtime) }
     }
 
     fun selectGodotPreset(preset: GodotGamePreset) {
-        sfx.play(SfxType.BUTTON_TAP)
-        _uiState.update {
-            val cfg = it.workspaceConfig.copy(godotPreset = preset)
-            prefs.saveWorkspaceConfig(cfg)
-            it.copy(workspaceConfig = cfg)
-        }
+        updateWorkspaceConfig { it.copy(godotPreset = preset) }
     }
 
     fun selectGodotGraphicsTier(tier: GodotGraphicsTier) {
-        sfx.play(SfxType.BUTTON_TAP)
-        _uiState.update {
-            val cfg = it.workspaceConfig.copy(godotGraphicsTier = tier)
-            prefs.saveWorkspaceConfig(cfg)
-            it.copy(workspaceConfig = cfg)
-        }
+        updateWorkspaceConfig { it.copy(godotGraphicsTier = tier) }
     }
 
-    fun toggleGodotRealismFeature(feature: GodotRealismPreset) {
-        sfx.play(SfxType.BUTTON_TAP)
-        _uiState.update {
-            val current = it.workspaceConfig.godotRealismFeatures.toMutableSet()
-            if (current.contains(feature)) {
-                current.remove(feature)
-            } else {
-                current.add(feature)
-            }
-            val cfg = it.workspaceConfig.copy(godotRealismFeatures = current)
-            prefs.saveWorkspaceConfig(cfg)
-            it.copy(workspaceConfig = cfg)
+    fun toggleGodotRealismPreset(preset: GodotRealismPreset) {
+        updateWorkspaceConfig { current ->
+            val next = current.godotRealismPresets.toMutableSet()
+            if (!next.add(preset)) next.remove(preset)
+            current.copy(godotRealismPresets = next)
         }
     }
 
     fun applyStarterPrompt() {
-        val preset = _uiState.value.workspaceConfig.godotPreset
-        _uiState.update { it.copy(promptInput = preset.starterPrompt) }
         sfx.play(SfxType.BUTTON_TAP)
-        addLog(LogLevel.INFO, "Applied starter prompt for Godot preset: ${preset.label}")
+        val state = _uiState.value
+        val starter = when (state.selectedMode) {
+            BuildMode.GODOT_GAME -> state.workspaceConfig.godotPreset.starterPrompt
+            BuildMode.PLUGIN -> "Create a ${state.workspaceConfig.pluginPlatform.label} plugin for Minecraft ${state.workspaceConfig.minecraftVersion} with /vortex GUI menu, permissions, config.yml, and clean async listeners."
+            BuildMode.MOD -> "Create a ${state.workspaceConfig.modLoader.label} mod for Minecraft ${state.workspaceConfig.minecraftVersion} adding custom glowing ore, craftable Vortex toolset, and balanced worldgen."
+            BuildMode.SCRIPT -> "Write a robust ${state.workspaceConfig.scriptRuntime.label} automation script with CLI argument parsing, structured logging, retries, and unit tests."
+            BuildMode.MY_EDITION -> "Create a custom Minecraft Java launcher APK in Jetpack Compose with profile manager, modpack presets, Java runtime selector, and sleek glass HUD."
+            BuildMode.ANDROID_APP -> "Build a sleek dark glassmorphism Android app in Kotlin + Jetpack Compose with persistent storage, smooth animations, and Material 3 navigation."
+        }
+        _uiState.update { it.copy(promptInput = starter) }
+        showBanner("Applied starter prompt for ${state.selectedMode.shortLabel}")
     }
 
-    fun setActiveModel(model: String) {
+    private fun updateWorkspaceConfig(transform: (WorkspaceBuildConfig) -> WorkspaceBuildConfig) {
+        sfx.play(SfxType.BUTTON_TAP)
+        _uiState.update { state ->
+            val updated = transform(state.workspaceConfig)
+            prefs.saveWorkspaceConfig(updated)
+            state.copy(workspaceConfig = updated)
+        }
+    }
+
+    fun updateRepoName(name: String) {
+        _uiState.update { it.copy(repoNameInput = name) }
+    }
+
+    fun updatePrompt(prompt: String) {
+        _uiState.update { it.copy(promptInput = prompt) }
+    }
+
+    fun clearEditingProject() {
+        _uiState.update { it.copy(editingProjectId = null) }
+    }
+
+    fun selectActiveModel(model: String) {
         val sanitized = VortexDefaults.sanitizeModel(model)
         prefs.setActiveModel(sanitized)
+        sfx.play(SfxType.BUTTON_TAP)
         _uiState.update { it.copy(activeModel = sanitized) }
-        sfx.play(SfxType.BUTTON_TAP)
-        addLog(LogLevel.INFO, "Active AI model set to: $sanitized")
+        appendLog(LogLevel.API, "Active AI model switched to $sanitized")
     }
 
-    fun moveModelUp(model: String) {
+    fun moveModelInPriorityOrder(fromIndex: Int, toIndex: Int) {
         val current = _uiState.value.modelPriorityOrder.toMutableList()
-        val idx = current.indexOf(model)
-        if (idx > 0) {
-            val temp = current[idx - 1]
-            current[idx - 1] = current[idx]
-            current[idx] = temp
-            prefs.setModelPriorityOrder(current)
-            _uiState.update { it.copy(modelPriorityOrder = current) }
-            sfx.play(SfxType.BUTTON_TAP)
-            addLog(LogLevel.INFO, "Moved $model up in priority order")
-        }
-    }
-
-    fun moveModelDown(model: String) {
-        val current = _uiState.value.modelPriorityOrder.toMutableList()
-        val idx = current.indexOf(model)
-        if (idx in 0 until current.lastIndex) {
-            val temp = current[idx + 1]
-            current[idx + 1] = current[idx]
-            current[idx] = temp
-            prefs.setModelPriorityOrder(current)
-            _uiState.update { it.copy(modelPriorityOrder = current) }
-            sfx.play(SfxType.BUTTON_TAP)
-            addLog(LogLevel.INFO, "Moved $model down in priority order")
-        }
-    }
-
-    fun resetModelOrder() {
-        val def = VortexDefaults.availableModels
-        prefs.setModelPriorityOrder(def)
-        _uiState.update { it.copy(modelPriorityOrder = def, activeModel = def.first()) }
-        prefs.setActiveModel(def.first())
+        if (fromIndex !in current.indices || toIndex !in current.indices || fromIndex == toIndex) return
+        val item = current.removeAt(fromIndex)
+        current.add(toIndex, item)
+        val sanitized = VortexDefaults.sanitizeModelOrder(current)
+        prefs.setModelPriorityOrder(sanitized)
         sfx.play(SfxType.BUTTON_TAP)
-        addLog(LogLevel.INFO, "Reset AI model priority order to default queue")
+        _uiState.update { state ->
+            state.copy(modelPriorityOrder = sanitized)
+        }
+        appendLog(LogLevel.API, "Updated model priority: #${toIndex + 1} $item")
+    }
+
+    fun resetModelPriorityOrder() {
+        val defaults = VortexDefaults.availableModels
+        prefs.setModelPriorityOrder(defaults)
+        prefs.setActiveModel(defaults.first())
+        sfx.play(SfxType.BUTTON_TAP)
+        _uiState.update {
+            it.copy(
+                modelPriorityOrder = defaults,
+                activeModel = defaults.first(),
+                statusBanner = "Model priority order reset to default"
+            )
+        }
+        appendLog(LogLevel.INFO, "Reset model priority order to ${defaults.first()} -> ...")
     }
 
     fun toggleFallback() {
         val next = !_uiState.value.fallbackEnabled
         prefs.setFallbackEnabled(next)
-        _uiState.update { it.copy(fallbackEnabled = next) }
         sfx.play(SfxType.BUTTON_TAP)
-        addLog(LogLevel.INFO, "AI Auto-Fallback set to: ${if (next) "ENABLED (429/503 skip)" else "DISABLED"}")
+        _uiState.update { it.copy(fallbackEnabled = next) }
+        appendLog(LogLevel.INFO, "Auto-Fallback (429 / 503 Skip): ${if (next) "ON" else "OFF"}")
     }
 
     fun toggleAutoFix() {
         val next = !_uiState.value.autoFixEnabled
         prefs.setAutoFixEnabled(next)
-        _uiState.update { it.copy(autoFixEnabled = next) }
         sfx.play(SfxType.BUTTON_TAP)
-        addLog(LogLevel.INFO, "AI Auto-Fix set to: ${if (next) "ENABLED" else "DISABLED"}")
+        _uiState.update { it.copy(autoFixEnabled = next) }
+        appendLog(LogLevel.INFO, "Auto-Fix CI Repair: ${if (next) "ON" else "OFF"}")
     }
 
     fun toggleSfx() {
         val next = !_uiState.value.sfxEnabled
         prefs.setSfxEnabled(next)
         sfx.setUiSoundOptIn(next)
+        if (next) sfx.play(SfxType.BUTTON_TAP, force = true)
         _uiState.update { it.copy(sfxEnabled = next) }
-        if (next) {
-            sfx.play(SfxType.BUTTON_TAP, force = true)
-        }
     }
 
-    fun testSfx(type: SfxType = SfxType.BUTTON_TAP) {
+    fun previewSfx(type: SfxType) {
         sfx.play(type, force = true)
     }
 
-    fun selectTimeoutMode(mode: TimeoutMode) {
-        prefs.setTimeoutMode(mode)
-        _uiState.update { it.copy(timeoutMode = mode) }
+    fun cycleTimeoutMode() {
+        val next = _uiState.value.timeoutMode.next()
+        prefs.setTimeoutMode(next)
         sfx.play(SfxType.BUTTON_TAP)
-        addLog(LogLevel.INFO, "Global timeout set to: ${mode.label}")
+        _uiState.update { it.copy(timeoutMode = next) }
+        appendLog(LogLevel.INFO, "Build timeout mode set to ${next.label}")
     }
 
-    fun cycleTimeout() {
-        val current = _uiState.value.timeoutMode
-        val next = if (current == TimeoutMode.STANDARD) TimeoutMode.EXTENDED_LAUNCHER else TimeoutMode.STANDARD
-        selectTimeoutMode(next)
+    fun setTimeoutMode(mode: TimeoutMode) {
+        prefs.setTimeoutMode(mode)
+        sfx.play(SfxType.BUTTON_TAP)
+        _uiState.update { it.copy(timeoutMode = mode) }
+    }
+
+    fun saveCredentials(geminiKey: String, githubToken: String, githubOwner: String) {
+        val cleanKey = geminiKey.trim()
+        val cleanToken = githubToken.trim()
+        val cleanOwner = githubOwner.trim().removePrefix("@")
+        prefs.setGeminiApiKey(cleanKey)
+        prefs.setGitHubToken(cleanToken)
+        prefs.setGitHubOwner(cleanOwner)
+        sfx.play(SfxType.BUILD_SUCCESS)
+        _uiState.update {
+            it.copy(
+                geminiApiKey = cleanKey,
+                githubToken = cleanToken,
+                githubOwner = cleanOwner,
+                statusBanner = "Credentials saved securely"
+            )
+        }
+        appendLog(LogLevel.OK, "Credentials updated locally")
     }
 
     fun applyGradientTheme(primaryHex: String, secondaryHex: String) {
-        val p = if (VortexDefaults.isValidHex(primaryHex)) VortexDefaults.normalizeHex(primaryHex) else "#00D4FF"
-        val s = if (VortexDefaults.isValidHex(secondaryHex)) VortexDefaults.normalizeHex(secondaryHex) else "#9D4EDD"
-        val config = GradientThemeConfig(primaryHex = p, secondaryHex = s)
-        prefs.setGradientTheme(config)
-        _uiState.update { it.copy(gradientTheme = config) }
-        sfx.play(SfxType.BUILD_SUCCESS)
-        addLog(LogLevel.OK, "Applied gradient theme: Left $p ➔ Right $s across app UI.")
-    }
-
-    fun saveCredentials(apiKey: String, githubToken: String) {
-        val cleanApi = apiKey.trim()
-        val cleanToken = githubToken.trim()
-        prefs.setGeminiApiKey(cleanApi)
-        prefs.setGitHubToken(cleanToken)
-        _uiState.update {
-            it.copy(
-                geminiApiKey = cleanApi,
-                githubToken = cleanToken,
-                statusBanner = "Credentials saved and auto-trimmed."
-            )
-        }
-        sfx.play(SfxType.BUTTON_TAP)
-        addLog(LogLevel.OK, "Saved Gemini & GitHub credentials.")
-    }
-
-    fun testGeminiApiKey(candidateKey: String) {
-        val key = candidateKey.trim().ifBlank { _uiState.value.geminiApiKey.trim() }
-        if (key.isBlank()) {
+        if (!VortexDefaults.isValidHex(primaryHex) || !VortexDefaults.isValidHex(secondaryHex)) {
             sfx.play(SfxType.WARNING_ERROR)
-            _uiState.update {
-                it.copy(
-                    geminiTestResult = CredentialTestResult(false, "Please enter a Gemini API Key first.")
-                )
-            }
+            showBanner("Enter valid #RRGGBB hex codes for both colors")
             return
         }
-
-        _uiState.update { it.copy(isTestingGemini = true, geminiTestResult = null) }
-        sfx.play(SfxType.BUTTON_TAP)
-        viewModelScope.launch {
-            val activeModel = _uiState.value.activeModel
-            val result = networkClient.testGeminiConnection(key, activeModel)
-            _uiState.update {
-                it.copy(
-                    isTestingGemini = false,
-                    geminiTestResult = CredentialTestResult(
-                        success = result.ok,
-                        message = result.message,
-                        latencyMs = result.latencyMs
-                    )
-                )
-            }
-            if (result.ok) {
-                sfx.play(SfxType.BUILD_SUCCESS)
-                addLog(LogLevel.OK, "Gemini API test OK (${result.latencyMs}ms): ${result.message}")
-            } else {
-                sfx.play(SfxType.WARNING_ERROR)
-                addLog(LogLevel.ERR, "Gemini API test FAILED: ${result.message}")
-            }
-        }
-    }
-
-    fun testGitHubToken(candidateToken: String) {
-        val token = candidateToken.trim().ifBlank { _uiState.value.githubToken.trim() }
-        if (token.isBlank()) {
-            sfx.play(SfxType.WARNING_ERROR)
-            _uiState.update {
-                it.copy(
-                    githubTestResult = CredentialTestResult(false, "Please enter a GitHub Personal Access Token first.")
-                )
-            }
-            return
-        }
-
-        _uiState.update { it.copy(isTestingGitHub = true, githubTestResult = null) }
-        sfx.play(SfxType.BUTTON_TAP)
-        viewModelScope.launch {
-            val result = networkClient.testGitHubConnection(token)
-            _uiState.update {
-                it.copy(
-                    isTestingGitHub = false,
-                    githubTestResult = CredentialTestResult(
-                        success = result.ok,
-                        message = result.message,
-                        latencyMs = result.latencyMs
-                    ),
-                    githubOwner = if (result.ok && !result.githubLogin.isNullOrBlank()) {
-                        result.githubLogin
-                    } else it.githubOwner
-                )
-            }
-            if (result.ok) {
-                if (!result.githubLogin.isNullOrBlank()) {
-                    prefs.setGitHubOwner(result.githubLogin)
-                }
-                sfx.play(SfxType.BUILD_SUCCESS)
-                addLog(LogLevel.OK, "GitHub PAT OK (${result.latencyMs}ms) User: ${result.githubLogin.orEmpty()}")
-            } else {
-                sfx.play(SfxType.WARNING_ERROR)
-                addLog(LogLevel.ERR, "GitHub PAT test FAILED: ${result.message}")
-            }
-        }
-    }
-
-    fun clearBanner() {
-        _uiState.update { it.copy(statusBanner = null) }
-    }
-
-    fun addLog(level: LogLevel, message: String, projectId: String? = null, model: String? = null, timeout: Long? = null) {
-        val entry = LogEntry(
-            id = logIdSeq.getAndIncrement(),
-            timestamp = timeFormat.format(Date()),
-            level = level,
-            message = message,
-            projectId = projectId,
-            modelUsed = model,
-            timeoutSeconds = timeout
+        val config = GradientThemeConfig(
+            primaryHex = VortexDefaults.normalizeHex(primaryHex),
+            secondaryHex = VortexDefaults.normalizeHex(secondaryHex)
         )
-        _uiState.update { it.copy(logs = it.logs + entry) }
-    }
-
-    fun clearLogs() {
-        _uiState.update { it.copy(logs = emptyList()) }
-        sfx.play(SfxType.BUTTON_TAP)
-    }
-
-    fun setLogFilter(filter: LogFilter) {
-        _uiState.update { it.copy(activeLogFilter = filter) }
-        sfx.play(SfxType.BUTTON_TAP)
-    }
-
-    fun clearProjectFilter() {
-        _uiState.update { it.copy(activeProjectLogFilterId = null) }
-    }
-
-    fun setProjectFilter(projectId: String) {
-        _uiState.update { it.copy(activeProjectLogFilterId = projectId, selectedTab = VortexTab.LIVE) }
-    }
-
-    fun notifyBanner(msg: String) {
-        _uiState.update { it.copy(statusBanner = msg) }
-    }
-
-    fun getCachedApk(repoName: String): File? = apkDownloader.getCachedApkForRepo(repoName)
-
-    fun getPartialBytes(repoName: String): Long = apkDownloader.getPartialBytes(repoName)
-
-    fun formatBytes(bytes: Long): String {
-        if (bytes <= 0) return "0 B"
-        val units = arrayOf("B", "KB", "MB", "GB")
-        val digitGroups = (Math.log10(bytes.toDouble()) / Math.log10(1024.0)).toInt().coerceIn(0, units.lastIndex)
-        return String.format(Locale.US, "%.1f %s", bytes / Math.pow(1024.0, digitGroups.toDouble()), units[digitGroups])
-    }
-
-    fun resolveFullRepo(p: VortexProject): String {
-        val owner = _uiState.value.githubOwner.ifBlank { "vortex-user" }
-        return "$owner/${p.name}"
-    }
-
-    fun openInBuild(p: VortexProject) {
+        prefs.setGradientTheme(config)
+        sfx.play(SfxType.BUILD_SUCCESS)
         _uiState.update {
             it.copy(
-                selectedTab = VortexTab.BUILD,
-                selectedMode = p.mode,
-                repoNameInput = p.name,
-                promptInput = p.prompt,
-                editingProjectId = p.id
+                gradientTheme = config,
+                statusBanner = "Gradient theme applied: ${config.primaryHex} -> ${config.secondaryHex}"
             )
         }
-        sfx.play(SfxType.TAB_SWITCH)
+        appendLog(LogLevel.OK, "Theme updated: ${config.primaryHex} -> ${config.secondaryHex}")
     }
 
-    fun deleteProject(id: String) {
-        val list = _uiState.value.projects.filterNot { it.id == id }
-        prefs.saveProjects(list)
-        _uiState.update { it.copy(projects = list) }
+    fun testGeminiConnection(candidateKey: String) {
+        if (_uiState.value.isTestingGemini) return
         sfx.play(SfxType.BUTTON_TAP)
-        addLog(LogLevel.INFO, "Deleted project $id")
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTestingGemini = true, geminiTestResult = null) }
+            val res = networkClient.testGeminiConnection(candidateKey, _uiState.value.activeModel)
+            val mapped = CredentialTestResult(
+                ok = res.ok,
+                statusCode = res.statusCode,
+                message = res.message,
+                latencyMs = res.latencyMs
+            )
+            _uiState.update { it.copy(isTestingGemini = false, geminiTestResult = mapped) }
+            appendLog(if (res.ok) LogLevel.OK else LogLevel.ERR, "Gemini test (${res.latencyMs}ms): ${res.message}")
+        }
+    }
+
+    fun testGitHubConnection(candidateToken: String) {
+        if (_uiState.value.isTestingGitHub) return
+        sfx.play(SfxType.BUTTON_TAP)
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTestingGitHub = true, githubTestResult = null) }
+            val res = networkClient.testGitHubConnection(candidateToken)
+            val mapped = CredentialTestResult(
+                ok = res.ok,
+                statusCode = res.statusCode,
+                message = res.message,
+                latencyMs = res.latencyMs,
+                detail = res.githubLogin.orEmpty()
+            )
+            _uiState.update { state ->
+                val nextOwner = if (res.ok && state.githubOwner.isBlank() && !res.githubLogin.isNullOrBlank()) {
+                    prefs.setGitHubOwner(res.githubLogin)
+                    res.githubLogin
+                } else {
+                    state.githubOwner
+                }
+                state.copy(
+                    isTestingGitHub = false,
+                    githubTestResult = mapped,
+                    githubOwner = nextOwner
+                )
+            }
+            appendLog(if (res.ok) LogLevel.OK else LogLevel.ERR, "GitHub test (${res.latencyMs}ms): ${res.message}")
+        }
     }
 
     fun startBuild() {
-        val prompt = _uiState.value.promptInput.trim()
-        val repo = _uiState.value.repoNameInput.trim().ifBlank { "VortexApp-" + System.currentTimeMillis() % 10000 }
-        val apiKey = _uiState.value.geminiApiKey.trim()
-        if (apiKey.isBlank()) {
+        val state = _uiState.value
+        if (state.isBuilding) return
+
+        val repoName = state.repoNameInput.trim().replace(" ", "-")
+        val prompt = state.promptInput.trim()
+        if (repoName.isBlank() || prompt.isBlank()) {
             sfx.play(SfxType.WARNING_ERROR)
-            notifyBanner("Gemini API key is required in Settings.")
+            showBanner("Enter both a repository name and a build prompt")
             return
         }
-        if (prompt.isBlank()) {
+        if (state.geminiApiKey.isBlank()) {
             sfx.play(SfxType.WARNING_ERROR)
-            notifyBanner("Please provide a prompt description.")
+            showBanner("Add your Gemini API key in Settings first")
+            _uiState.update { it.copy(selectedTab = VortexTab.SETTINGS) }
             return
         }
 
-        val mode = _uiState.value.selectedMode
-        val config = _uiState.value.workspaceConfig
-        val activeModel = _uiState.value.activeModel
-        val priorityOrder = _uiState.value.modelPriorityOrder
-        val fallback = _uiState.value.fallbackEnabled
-
-        val projectId = _uiState.value.editingProjectId ?: UUID.randomUUID().toString()
-        val newProject = VortexProject(
+        val projectId = state.editingProjectId ?: UUID.randomUUID().toString()
+        val existing = state.projects.firstOrNull { it.id == projectId }
+        val project = VortexProject(
             id = projectId,
-            name = repo,
-            mode = mode,
-            targetTag = mode.targetTag,
+            name = existing?.name ?: repoName,
+            repoName = repoName,
+            fullRepoName = existing?.fullRepoName.orEmpty(),
+            mode = state.selectedMode,
             prompt = prompt,
-            lastUpdated = System.currentTimeMillis(),
             status = BuildStatus.GENERATING,
-            statusDetail = "Generating architecture via $activeModel...",
-            workspaceConfig = config
+            modelUsed = state.activeModel,
+            workspaceConfig = state.workspaceConfig,
+            updatedAt = System.currentTimeMillis()
         )
+        upsertProject(project)
 
-        val currentProjects = _uiState.value.projects.filterNot { it.id == projectId } + newProject
-        prefs.saveProjects(currentProjects)
+        sfx.play(SfxType.BUILD_START)
         _uiState.update {
             it.copy(
                 isBuilding = true,
-                projects = currentProjects,
-                selectedTab = VortexTab.LIVE
+                selectedTab = VortexTab.LIVE,
+                activeProjectLogFilterId = projectId,
+                buildSuccessBadge = null
             )
         }
 
-        sfx.play(SfxType.BUILD_START)
-        addLog(LogLevel.BUILD, "=== STARTING BUILD FOR $repo [${mode.label}] ===", projectId)
-
         viewModelScope.launch {
-            val result = networkClient.generateBuildPlan(
-                apiKey = apiKey,
-                model = activeModel,
-                autoFallbackEnabled = fallback,
-                mode = mode,
-                repoName = repo,
+            appendLog(LogLevel.BUILD, "Starting ${state.selectedMode.label} build for '$repoName'", projectId)
+            val apiResult = networkClient.geminiClient.generateWithFallback(
+                apiKey = state.geminiApiKey,
+                startingModel = state.activeModel,
+                autoFallbackEnabled = state.fallbackEnabled,
+                mode = state.selectedMode,
+                repoName = repoName,
                 prompt = prompt,
-                workspaceConfig = config,
-                modelPriorityOrder = priorityOrder,
-                onAttemptStart = { m, t, idx, total ->
-                    addLog(LogLevel.API, "Attempt $idx/$total: Querying $m (Timeout: ${t}s)", projectId, m, t)
+                workspaceConfig = state.workspaceConfig,
+                modelPriorityOrder = state.modelPriorityOrder,
+                timeoutOverrideSeconds = state.timeoutMode.seconds,
+                onAttemptStart = { model, timeoutSec, attemptIdx, total ->
+                    appendLog(LogLevel.API, "Calling $model ($attemptIdx/$total • timeout ${timeoutSec}s)...", projectId)
                 },
-                onModelFailed = { m, code, reason ->
-                    addLog(LogLevel.WARN, "Model $m failed [HTTP $code]: $reason", projectId, m)
+                onModelFailed = { model, code, reason ->
+                    appendLog(LogLevel.WARN, "$model failed [$code]: $reason", projectId)
                 },
-                onModelSwitch = { from, to, reason ->
-                    addLog(LogLevel.WARN, "Auto-fallback: Switching from $from to $to ($reason)", projectId)
+                onModelSwitch = { fromModel, toModel, reason ->
+                    appendLog(LogLevel.WARN, "Auto-Fallback: $fromModel -> $toModel ($reason)", projectId)
                 }
             )
 
-            when (result) {
-                is ApiResult.Success -> {
-                    sfx.play(SfxType.BUILD_SUCCESS)
-                    addLog(LogLevel.OK, "Generated project architecture successfully via ${result.modelUsed} (${result.latencyMs}ms)", projectId, result.modelUsed)
-                    val updated = _uiState.value.projects.map {
-                        if (it.id == projectId) it.copy(status = BuildStatus.COMPLETED, statusDetail = "Ready / Built via ${result.modelUsed}") else it
-                    }
-                    prefs.saveProjects(updated)
-                    _uiState.update { it.copy(isBuilding = false, projects = updated, buildSuccessBadge = "Built with ${result.modelUsed}") }
-                }
+            when (apiResult) {
                 is ApiResult.Failure -> {
                     sfx.play(SfxType.WARNING_ERROR)
-                    addLog(LogLevel.ERR, "Build generation failed: ${result.message}", projectId, result.modelAttempted)
-                    val updated = _uiState.value.projects.map {
-                        if (it.id == projectId) it.copy(status = BuildStatus.FAILED, statusDetail = "Failed: ${result.message}", lastError = result.message) else it
+                    upsertProject(project.copy(status = BuildStatus.FAILED, updatedAt = System.currentTimeMillis()))
+                    appendLog(LogLevel.ERR, "Generation failed: ${apiResult.message}", projectId)
+                    _uiState.update {
+                        it.copy(
+                            isBuilding = false,
+                            statusBanner = "Build failed: ${apiResult.message}"
+                        )
                     }
-                    prefs.saveProjects(updated)
-                    _uiState.update { it.copy(isBuilding = false, projects = updated) }
+                }
+
+                is ApiResult.Success -> {
+                    appendLog(
+                        LogLevel.OK,
+                        "Generated via ${apiResult.modelUsed} in ${apiResult.latencyMs}ms (switches: ${apiResult.fallbackSwitches})",
+                        projectId
+                    )
+                    val parsedPlan = try {
+                        networkClient.parseBuildPlan(apiResult.content)
+                    } catch (e: Exception) {
+                        sfx.play(SfxType.WARNING_ERROR)
+                        upsertProject(project.copy(status = BuildStatus.FAILED, updatedAt = System.currentTimeMillis()))
+                        appendLog(LogLevel.ERR, "JSON parse error: ${e.message}", projectId)
+                        _uiState.update { it.copy(isBuilding = false, statusBanner = "Invalid JSON returned by AI") }
+                        return@launch
+                    }
+
+                    val workflowYaml = ProjectTemplateGenerator.generatePersistentSigningWorkflowYaml(
+                        mode = state.selectedMode,
+                        repoName = repoName,
+                        config = state.workspaceConfig
+                    )
+                    val finalFiles = parsedPlan.files.toMutableList()
+                    if (finalFiles.none { it.path == ".github/workflows/build.yml" }) {
+                        finalFiles.add(GeneratedFileSpec(".github/workflows/build.yml", workflowYaml))
+                    }
+
+                    if (state.githubToken.isNotBlank()) {
+                        upsertProject(
+                            project.copy(
+                                status = BuildStatus.PUSHING,
+                                modelUsed = apiResult.modelUsed,
+                                summary = parsedPlan.summary,
+                                filesCount = finalFiles.size,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        )
+                        appendLog(LogLevel.BUILD, "Pushing ${finalFiles.size} files to GitHub...", projectId)
+                        val pushRes = networkClient.pushFilesToGitHub(
+                            token = state.githubToken,
+                            owner = state.githubOwner,
+                            repoName = repoName,
+                            files = finalFiles,
+                            commitMessage = "feat: ${parsedPlan.summary}"
+                        )
+                        if (pushRes.ok) {
+                            sfx.play(SfxType.BUILD_SUCCESS)
+                            upsertProject(
+                                project.copy(
+                                    status = BuildStatus.SUCCESS,
+                                    fullRepoName = pushRes.repoFullName,
+                                    modelUsed = apiResult.modelUsed,
+                                    summary = parsedPlan.summary,
+                                    filesCount = finalFiles.size,
+                                    githubUrl = pushRes.htmlUrl,
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                            )
+                            appendLog(LogLevel.OK, pushRes.message, projectId)
+                            _uiState.update {
+                                it.copy(
+                                    isBuilding = false,
+                                    editingProjectId = null,
+                                    buildSuccessBadge = "${finalFiles.size} files pushed",
+                                    statusBanner = "Build pushed to ${pushRes.repoFullName}"
+                                )
+                            }
+                        } else {
+                            sfx.play(SfxType.WARNING_ERROR)
+                            upsertProject(
+                                project.copy(
+                                    status = BuildStatus.FAILED,
+                                    modelUsed = apiResult.modelUsed,
+                                    summary = parsedPlan.summary,
+                                    filesCount = finalFiles.size,
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                            )
+                            appendLog(LogLevel.ERR, pushRes.message, projectId)
+                            _uiState.update { it.copy(isBuilding = false, statusBanner = pushRes.message) }
+                        }
+                    } else {
+                        sfx.play(SfxType.BUILD_SUCCESS)
+                        upsertProject(
+                            project.copy(
+                                status = BuildStatus.SUCCESS,
+                                modelUsed = apiResult.modelUsed,
+                                summary = parsedPlan.summary,
+                                filesCount = finalFiles.size,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        )
+                        appendLog(LogLevel.OK, "Plan ready (${finalFiles.size} files). Add GitHub token to auto-push.", projectId)
+                        _uiState.update {
+                            it.copy(
+                                isBuilding = false,
+                                editingProjectId = null,
+                                buildSuccessBadge = "${finalFiles.size} files ready",
+                                statusBanner = "Generated ${finalFiles.size} files via ${apiResult.modelUsed}"
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 
-    fun downloadApk(p: VortexProject, resume: Boolean) {
-        // Handled via ApkDownloader
-        val owner = _uiState.value.githubOwner.trim()
-        val token = _uiState.value.githubToken.trim()
-        if (owner.isBlank()) {
-            notifyBanner("GitHub owner is required to download release APK.")
-            return
-        }
+    fun openProjectInBuild(project: VortexProject) {
+        sfx.play(SfxType.BUTTON_TAP)
         _uiState.update {
             it.copy(
-                apkDownloadState = ApkDownloadState(
-                    projectId = p.id,
-                    fileName = "${p.name}.apk",
-                    isDownloading = true,
-                    statusMessage = "Connecting to GitHub Releases..."
-                )
+                selectedTab = VortexTab.BUILD,
+                selectedMode = project.mode,
+                workspaceConfig = project.workspaceConfig,
+                repoNameInput = project.repoName,
+                promptInput = project.prompt,
+                editingProjectId = project.id
             )
         }
+    }
+
+    fun rebuildProject(project: VortexProject) {
+        openProjectInBuild(project)
+        startBuild()
+    }
+
+    fun viewProjectLogs(project: VortexProject) {
+        sfx.play(SfxType.TAB_SWITCH)
+        _uiState.update {
+            it.copy(
+                selectedTab = VortexTab.LIVE,
+                activeProjectLogFilterId = project.id
+            )
+        }
+    }
+
+    fun deleteProject(projectId: String) {
+        sfx.play(SfxType.BUTTON_TAP)
+        _uiState.update { state ->
+            val remaining = state.projects.filterNot { it.id == projectId }
+            prefs.saveProjects(remaining)
+            state.copy(projects = remaining, statusBanner = "Project removed")
+        }
+    }
+
+    fun downloadApk(project: VortexProject, resetPartial: Boolean = false) {
+        val state = _uiState.value
+        val fullRepo = resolveFullRepo(project)
+        val owner = fullRepo.substringBefore("/", state.githubOwner).trim()
+        val repo = fullRepo.substringAfter("/", project.repoName).trim()
+
+        downloadJob?.cancel()
         downloadJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    apkDownloadState = ApkDownloadState(
+                        activeProjectId = project.id,
+                        repoName = repo,
+                        isDownloading = true,
+                        statusMessage = "Starting download..."
+                    )
+                )
+            }
             val result = apkDownloader.downloadLatestReleaseApk(
                 owner = owner,
-                repo = p.name,
-                githubToken = token,
-                resetPartial = !resume,
-                onProgress = { prog ->
+                repo = repo,
+                githubToken = state.githubToken,
+                resetPartial = resetPartial,
+                onProgress = { progress ->
                     _uiState.update {
                         it.copy(
-                            apkDownloadState = it.apkDownloadState.copy(
-                                fileName = prog.fileName,
-                                bytesDownloaded = prog.bytesDownloaded,
-                                totalBytes = prog.totalBytes,
-                                attempt = prog.attempt,
-                                maxAttempts = prog.maxAttempts,
-                                isResuming = prog.isResuming,
-                                statusMessage = prog.statusMessage
+                            apkDownloadState = ApkDownloadState(
+                                activeProjectId = project.id,
+                                repoName = repo,
+                                fileName = progress.fileName,
+                                isDownloading = true,
+                                isResuming = progress.isResuming,
+                                bytesDownloaded = progress.bytesDownloaded,
+                                totalBytes = progress.totalBytes,
+                                attempt = progress.attempt,
+                                maxAttempts = progress.maxAttempts,
+                                statusMessage = progress.statusMessage
                             )
                         )
                     }
@@ -632,9 +654,12 @@ class VortexViewModel(
                         it.copy(
                             apkDownloadState = it.apkDownloadState.copy(
                                 isDownloading = false,
-                                completedFile = result.file,
-                                statusMessage = "APK Downloaded!"
-                            )
+                                isPaused = false,
+                                downloadedFilePath = result.file.absolutePath,
+                                releaseTag = result.releaseTag,
+                                statusMessage = "Downloaded ${result.file.name}"
+                            ),
+                            statusBanner = "APK ready to install"
                         )
                     }
                 }
@@ -644,9 +669,10 @@ class VortexViewModel(
                         it.copy(
                             apkDownloadState = it.apkDownloadState.copy(
                                 isDownloading = false,
-                                error = result.message,
-                                statusMessage = "Download failed"
-                            )
+                                isPaused = result.partialBytes > 0L,
+                                errorMessage = result.message
+                            ),
+                            statusBanner = result.message
                         )
                     }
                 }
@@ -658,7 +684,13 @@ class VortexViewModel(
         apkDownloader.cancel()
         downloadJob?.cancel()
         _uiState.update {
-            it.copy(apkDownloadState = it.apkDownloadState.copy(isDownloading = false, isPaused = true, statusMessage = "Download paused."))
+            it.copy(
+                apkDownloadState = it.apkDownloadState.copy(
+                    isDownloading = false,
+                    isPaused = true,
+                    statusMessage = "Download paused"
+                )
+            )
         }
     }
 
@@ -670,33 +702,128 @@ class VortexViewModel(
 
     fun installApk(file: File) {
         try {
-            val uri = FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", file)
-            val intent = Intent(Intent.ACTION_VIEW).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !appContext.packageManager.canRequestPackageInstalls()) {
+                val settingsIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${appContext.packageName}")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                appContext.startActivity(settingsIntent)
+                showBanner("Allow APK installs from Vortex Studio, then tap Install again")
+                return
+            }
+            val uri = FileProvider.getUriForFile(
+                appContext,
+                "${appContext.packageName}.fileprovider",
+                file
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            appContext.startActivity(intent)
+            appContext.startActivity(installIntent)
         } catch (e: Exception) {
-            notifyBanner("Failed to launch installer: ${e.message}")
+            showBanner("Could not launch installer: ${e.message}")
         }
     }
 
-    fun diagnoseEnvironment() {
-        sfx.play(SfxType.BUTTON_TAP)
-        _uiState.update { it.copy(isDiagnosing = true) }
-        viewModelScope.launch {
-            addLog(LogLevel.INFO, "--- SYSTEM DIAGNOSTICS ---")
-            addLog(LogLevel.INFO, "App: Vortex Studio | SDK: ${Build.VERSION.SDK_INT} | Model: ${Build.MODEL}")
-            addLog(LogLevel.INFO, "Active AI Model: ${_uiState.value.activeModel} (Fallback: ${_uiState.value.fallbackEnabled})")
-            addLog(LogLevel.INFO, "Model Priority Queue: ${_uiState.value.modelPriorityOrder.joinToString(" ➔ ")}")
-            addLog(LogLevel.INFO, "Active Gradient Theme: ${_uiState.value.gradientTheme.primaryHex} to ${_uiState.value.gradientTheme.secondaryHex}")
-            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            val net = cm?.activeNetwork
-            val caps = cm?.getNetworkCapabilities(net)
-            val isInternet = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-            addLog(if (isInternet) LogLevel.OK else LogLevel.ERR, "Internet Connectivity: ${if (isInternet) "ONLINE" else "OFFLINE"}")
-            _uiState.update { it.copy(isDiagnosing = false) }
-            sfx.play(SfxType.BUILD_SUCCESS)
+    fun getCachedApk(repoName: String): File? = apkDownloader.getCachedApkForRepo(repoName)
+
+    fun getPartialBytes(repoName: String): Long = apkDownloader.getPartialBytes(repoName)
+
+    fun resolveFullRepo(project: VortexProject): String {
+        if (project.fullRepoName.isNotBlank()) return project.fullRepoName
+        val owner = _uiState.value.githubOwner.trim()
+        return if (owner.isNotBlank()) "$owner/${project.repoName}" else project.repoName
+    }
+
+    fun formatBytes(bytes: Long): String {
+        if (bytes <= 0L) return "0 B"
+        val kb = bytes / 1024.0
+        val mb = kb / 1024.0
+        return when {
+            mb >= 1.0 -> String.format(Locale.US, "%.2f MB", mb)
+            kb >= 1.0 -> String.format(Locale.US, "%.1f KB", kb)
+            else -> "$bytes B"
         }
+    }
+
+    fun setLogFilter(filter: LogFilter) {
+        _uiState.update { it.copy(activeLogFilter = filter) }
+    }
+
+    fun clearProjectLogFilter() {
+        _uiState.update { it.copy(activeProjectLogFilterId = null) }
+    }
+
+    fun clearLogs() {
+        _uiState.update { it.copy(logs = emptyList()) }
+        appendLog(LogLevel.INFO, "Logs cleared")
+    }
+
+    fun runDiagnostics() {
+        if (_uiState.value.isDiagnosing) return
+        sfx.play(SfxType.BUTTON_TAP)
+        viewModelScope.launch {
+            _uiState.update { it.copy(isDiagnosing = true) }
+            val online = hasInternetConnection()
+            appendLog(if (online) LogLevel.OK else LogLevel.ERR, "Network: ${if (online) "Online" else "Offline"}")
+            val state = _uiState.value
+            if (state.geminiApiKey.isNotBlank()) {
+                val g = networkClient.testGeminiConnection(state.geminiApiKey, state.activeModel)
+                appendLog(if (g.ok) LogLevel.OK else LogLevel.WARN, "Gemini (${state.activeModel}): ${g.message} (${g.latencyMs}ms)")
+            } else {
+                appendLog(LogLevel.WARN, "Gemini API key missing")
+            }
+            if (state.githubToken.isNotBlank()) {
+                val gh = networkClient.testGitHubConnection(state.githubToken)
+                appendLog(if (gh.ok) LogLevel.OK else LogLevel.WARN, "GitHub: ${gh.message} (${gh.latencyMs}ms)")
+            } else {
+                appendLog(LogLevel.WARN, "GitHub token missing (optional for plan-only)")
+            }
+            _uiState.update { it.copy(isDiagnosing = false) }
+        }
+    }
+
+    fun showBanner(message: String) {
+        _uiState.update { it.copy(statusBanner = message) }
+    }
+
+    fun clearBanner() {
+        _uiState.update { it.copy(statusBanner = null) }
+    }
+
+    private fun upsertProject(project: VortexProject) {
+        _uiState.update { state ->
+            val existingIdx = state.projects.indexOfFirst { it.id == project.id }
+            val updatedList = state.projects.toMutableList()
+            if (existingIdx >= 0) {
+                updatedList[existingIdx] = project
+            } else {
+                updatedList.add(0, project)
+            }
+            prefs.saveProjects(updatedList)
+            state.copy(projects = updatedList)
+        }
+    }
+
+    private fun appendLog(level: LogLevel, message: String, projectId: String? = null) {
+        val entry = LogEntry(
+            id = logIdSeq.getAndIncrement(),
+            timestamp = timeFormat.format(Date()),
+            level = level,
+            message = message,
+            projectId = projectId
+        )
+        _uiState.update { state ->
+            val capped = (state.logs + entry).takeLast(400)
+            state.copy(logs = capped)
+        }
+    }
+
+    private fun hasInternetConnection(): Boolean {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 }
