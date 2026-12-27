@@ -123,191 +123,67 @@ enum class GodotGamePreset(
     ),
     OPEN_WORLD_SURVIVAL(
         label = "Open-World Survival",
-        starterPrompt = "Build a 3D Open-World Survival game in Godot 4 featuring procedural heightmap terrain, resource gathering (wood/stone/berries), crafting bar, day-night lighting cycle, health/hunger/stamina HUD, and mobile virtual joystick + action buttons."
+        starterPrompt = "Build a 3D Open-World Survival game in Godot 4 featuring procedural heightmap terrain chunks, inventory management, resource gathering, health/hunger HUD bars, day/night lighting cycle, and on-screen dual virtual joysticks."
     ),
-    ARENA_SHOOTER(
-        label = "Arena Shooter",
-        starterPrompt = "Build a fast-paced 3D Arena Shooter in Godot 4 with third-person/first-person toggle, wave-based offline AI enemy bots, recoil + hitscan particles, score/ammo HUD, and smooth touch look + fire controls."
+    SCI_FI_FPS(
+        label = "Sci-Fi FPS",
+        starterPrompt = "Build a high-octane 3D Sci-Fi FPS arena in Godot 4 with laser blaster projectile mechanics, particle sparks, procedural maze corridors, wave-based patrolling enemy drones, score counter, and mobile touch shoot/jump/crouch buttons."
     ),
-    PLATFORMER_3D(
-        label = "3D Platformer",
-        starterPrompt = "Build a stylized 3D Platformer in Godot 4 with double jump, coyote time, moving platforms, collectible glowing cores, checkpoint respawn, and crisp mobile touch d-pad/jump controls."
+    ENDLESS_RUNNER(
+        label = "Endless Runner",
+        starterPrompt = "Build an endless 3D Runner in Godot 4 with dynamic curving tile spawner, coin pick-ups with magnet power-ups, obstacle dodges, high score tracker, swipe gesture controls, and smooth cartoon shaders."
+    ),
+    VOXEL_SANDBOX(
+        label = "Voxel Sandbox",
+        starterPrompt = "Build an interactive 3D Voxel Sandbox in Godot 4 with custom procedural chunk generation, block placement and breaking rays, crosshair UI, day/night directional sky, and virtual movement sticks."
     )
 }
 
-enum class GodotGraphicsTier(
-    val label: String,
-    val subtitle: String,
-    val renderScale: Float
-) {
-    PERFORMANCE("Performance", "60 FPS Mobile", 0.85f),
-    BALANCED("Balanced", "Sharp & Smooth", 1.0f),
-    ULTRA_REALISM("Ultra Realism", "High Fidelity PBR", 1.15f)
+enum class GodotGraphicsTier(val label: String, val rendererName: String, val description: String) {
+    MOBILE_GL_COMPATIBLE("GL Compatible", "gl_compatibility", "Fastest 60 FPS on any Android device"),
+    MOBILE_VULKAN("Mobile Vulkan", "mobile", "Balanced SDFGI, clustered lighting, and modern shadows"),
+    FORWARD_PLUS_ULTRA("Forward+ High", "forward_plus", "High-end desktop/flagship shaders, SSR, and volumetric fog")
 }
 
 enum class GodotRealismPreset(val label: String, val description: String) {
-    PBR_MATERIALS("PBR Materials", "Normal, roughness & metallic maps"),
-    DYNAMIC_SHADOWS("Dynamic Shadows", "PCF soft directional shadows"),
-    SSR_WATER("Reflective Water", "Animated Fresnel shader waves"),
-    VOLUMETRIC_FOG("Atmosphere Fog", "Distance depth & sky haze"),
-    BLOOM_TONEMAP("ACES Glow", "Filmic tonemap & subtle bloom"),
-    PARTICLE_FX("Particle FX", "Dust, sparks & drift trails")
+    OFFLINE_AI_BOTS("Offline AI Bots", "NavigationAgent3D offline state-machine patrol and chase AI"),
+    PROCEDURAL_TERRAIN("Procedural Terrain", "Dynamic FastNoiseLite heightmaps and surface biomes"),
+    REALISTIC_LIGHTING("Physical Sky / Sun", "Atmospheric scattering, directional shadows, and SSAO"),
+    PBR_MATERIALS("PBR Shaders", "Roughness, metallic, normal bump maps, and particle emitters"),
+    ARCADE_PHYSICS("Custom Physics", "Tuned rigid body inertia, drifting curves, and raycast suspension")
 }
 
-@Immutable
-data class MinecraftToolchainInfo(
-    val javaVersion: String,
-    val gradleVersion: String,
-    val compatibilityNote: String
-)
-
-object MinecraftJavaMapper {
-    val supportedVersions: List<String> = listOf(
-        "1.21.4",
-        "1.21.1",
-        "1.20.6",
-        "1.20.4",
-        "1.20.1",
-        "1.19.4",
-        "1.18.2",
-        "1.16.5"
-    )
-
-    fun resolveToolchain(mcVersion: String): MinecraftToolchainInfo {
-        val clean = mcVersion.trim()
-        val minor = clean.split(".").getOrNull(1)?.toIntOrNull() ?: 21
-        val patch = clean.split(".").getOrNull(2)?.toIntOrNull() ?: 0
-        return when {
-            minor >= 21 || (minor == 20 && patch >= 5) -> MinecraftToolchainInfo(
-                javaVersion = "21",
-                gradleVersion = "8.9",
-                compatibilityNote = "MC $clean requires Java 21 LTS"
-            )
-            minor in 18..20 -> MinecraftToolchainInfo(
-                javaVersion = "17",
-                gradleVersion = "8.8",
-                compatibilityNote = "MC $clean requires Java 17 LTS"
-            )
-            else -> MinecraftToolchainInfo(
-                javaVersion = "8",
-                gradleVersion = "7.6",
-                compatibilityNote = "Legacy MC $clean uses Java 8"
-            )
-        }
-    }
+enum class BuildStatus {
+    IDLE,
+    BUILDING,
+    SUCCESS,
+    FAILED
 }
 
-@Immutable
-data class WorkspaceBuildConfig(
-    val pluginPlatform: PluginPlatform = PluginPlatform.PAPER,
-    val modLoader: ModLoader = ModLoader.FABRIC,
-    val minecraftVersion: String = "1.21.4",
-    val scriptRuntime: ScriptRuntime = ScriptRuntime.PYTHON,
-    val godotPreset: GodotGamePreset = GodotGamePreset.CAR_RACING,
-    val godotGraphicsTier: GodotGraphicsTier = GodotGraphicsTier.BALANCED,
-    val godotRealismPresets: Set<GodotRealismPreset> = setOf(
-        GodotRealismPreset.PBR_MATERIALS,
-        GodotRealismPreset.DYNAMIC_SHADOWS,
-        GodotRealismPreset.BLOOM_TONEMAP
-    )
-)
-
-enum class BuildStatus(val label: String) {
-    QUEUED("Queued"),
-    GENERATING("Generating"),
-    PUSHING("Pushing"),
-    BUILDING("Building"),
-    SUCCESS("Success"),
-    FAILED("Failed")
-}
-
-@Immutable
-data class VortexProject(
-    val id: String,
-    val name: String,
-    val repoName: String,
-    val fullRepoName: String = "",
-    val mode: BuildMode = BuildMode.ANDROID_APP,
-    val prompt: String = "",
-    val status: BuildStatus = BuildStatus.QUEUED,
-    val modelUsed: String = VortexDefaults.availableModels.first(),
-    val summary: String = "",
-    val filesCount: Int = 0,
-    val githubUrl: String = "",
-    val releaseTag: String = "",
-    val workspaceConfig: WorkspaceBuildConfig = WorkspaceBuildConfig(),
-    val updatedAt: Long = System.currentTimeMillis()
-)
-
-enum class LogLevel(val tag: String) {
-    OK("OK"),
-    INFO("INFO"),
-    API("API"),
-    BUILD("BUILD"),
-    WARN("WARN"),
-    ERR("ERR")
+enum class LogLevel {
+    INFO,
+    BUILD,
+    API,
+    SUCCESS,
+    WARN,
+    ERROR
 }
 
 enum class LogFilter(val label: String, val level: LogLevel?) {
     ALL("All", null),
-    OK("OK", LogLevel.OK),
     INFO("Info", LogLevel.INFO),
-    API("API", LogLevel.API),
     BUILD("Build", LogLevel.BUILD),
-    WARN("Warn", LogLevel.WARN),
-    ERR("Error", LogLevel.ERR)
+    API("AI/API", LogLevel.API),
+    SUCCESS("Success", LogLevel.SUCCESS),
+    WARNING("Warning", LogLevel.WARN),
+    ERROR("Error", LogLevel.ERROR)
 }
 
-@Immutable
-data class LogEntry(
-    val id: Long,
-    val timestamp: String,
-    val level: LogLevel,
-    val message: String,
-    val projectId: String? = null
-)
-
-enum class TimeoutMode(
-    val label: String,
-    val seconds: Long,
-    val shortLabel: String
-) {
-    STANDARD("Standard (10m)", 600L, "10m"),
-    EXTENDED("Extended (20m)", 1200L, "20m"),
-    MAX("Launcher Max (30m)", 1800L, "30m");
-
-    fun next(): TimeoutMode {
-        val list = entries
-        return list[(ordinal + 1) % list.size]
-    }
+enum class TimeoutMode(val label: String, val multiplier: Float) {
+    STANDARD("Standard (1.0x)", 1.0f),
+    EXTENDED("Extended (1.5x)", 1.5f),
+    RELAXED("Relaxed (2.0x)", 2.0f)
 }
-
-@Immutable
-data class CredentialTestResult(
-    val ok: Boolean,
-    val statusCode: Int,
-    val message: String,
-    val latencyMs: Long,
-    val detail: String = ""
-)
-
-@Immutable
-data class ApkDownloadState(
-    val activeProjectId: String? = null,
-    val repoName: String = "",
-    val fileName: String = "",
-    val isDownloading: Boolean = false,
-    val isPaused: Boolean = false,
-    val isResuming: Boolean = false,
-    val bytesDownloaded: Long = 0L,
-    val totalBytes: Long = -1L,
-    val attempt: Int = 1,
-    val maxAttempts: Int = 4,
-    val statusMessage: String = "",
-    val errorMessage: String? = null,
-    val downloadedFilePath: String? = null,
-    val releaseTag: String = ""
-)
 
 @Immutable
 data class GradientThemeConfig(
@@ -322,12 +198,98 @@ data class PresetTheme(
     val secondaryHex: String
 )
 
+@Immutable
+data class WorkspaceBuildConfig(
+    val pluginPlatform: PluginPlatform = PluginPlatform.PAPER,
+    val modLoader: ModLoader = ModLoader.FABRIC,
+    val minecraftVersion: String = "1.21.4",
+    val scriptRuntime: ScriptRuntime = ScriptRuntime.PYTHON,
+    val godotPreset: GodotGamePreset = GodotGamePreset.CAR_RACING,
+    val godotGraphicsTier: GodotGraphicsTier = GodotGraphicsTier.MOBILE_GL_COMPATIBLE,
+    val godotRealismPresets: Set<GodotRealismPreset> = setOf(
+        GodotRealismPreset.OFFLINE_AI_BOTS,
+        GodotRealismPreset.PROCEDURAL_TERRAIN
+    )
+)
+
+@Immutable
+data class VortexProject(
+    val id: String,
+    val repoName: String,
+    val prompt: String,
+    val mode: BuildMode,
+    val status: BuildStatus,
+    val createdAt: Long,
+    val filesCount: Int = 0,
+    val githubUrl: String = "",
+    val runId: Long? = null,
+    val releaseTag: String? = null,
+    val apkDownloadedPath: String? = null,
+    val workspaceConfig: WorkspaceBuildConfig = WorkspaceBuildConfig()
+)
+
+@Immutable
+data class LogEntry(
+    val id: Long,
+    val timestamp: String,
+    val level: LogLevel,
+    val message: String,
+    val projectId: String? = null
+)
+
+@Immutable
+data class CredentialTestResult(
+    val ok: Boolean,
+    val message: String,
+    val latencyMs: Long = 0L,
+    val details: String = ""
+)
+
+@Immutable
+data class ApkDownloadState(
+    val isDownloading: Boolean = false,
+    val currentRepo: String? = null,
+    val bytesDownloaded: Long = 0L,
+    val totalBytes: Long = -1L,
+    val progressRatio: Float = 0f,
+    val message: String = "",
+    val isError: Boolean = false,
+    val errorDetails: String? = null
+)
+
+object MinecraftJavaMapper {
+    data class ToolchainInfo(
+        val javaVersion: Int,
+        val gradleVersion: String,
+        val compatibilityNote: String
+    )
+
+    val supportedVersions = listOf(
+        "1.21.4", "1.21.1", "1.21",
+        "1.20.6", "1.20.4", "1.20.1",
+        "1.19.4", "1.19.2",
+        "1.18.2",
+        "1.16.5",
+        "1.12.2",
+        "1.8.8"
+    )
+
+    fun resolveToolchain(version: String): ToolchainInfo {
+        val v = version.trim()
+        return when {
+            v.startsWith("1.21") || v.startsWith("1.20.6") || v.startsWith("1.20.5") ->
+                ToolchainInfo(21, "8.9", "Requires Java 21 LTS toolchain")
+            v.startsWith("1.20") || v.startsWith("1.19") || v.startsWith("1.18") ->
+                ToolchainInfo(17, "8.5", "Requires Java 17 LTS toolchain")
+            v.startsWith("1.17") ->
+                ToolchainInfo(16, "7.3", "Requires Java 16 toolchain")
+            else ->
+                ToolchainInfo(8, "6.9", "Legacy Minecraft Java 8 toolchain")
+        }
+    }
+}
+
 object VortexDefaults {
-    const val STANDARD_TIMEOUT_SECONDS: Long = 600L
-    const val LAUNCHER_TIMEOUT_SECONDS: Long = 1800L
-
-    private val hexRegex = Regex("^#?[0-9A-Fa-f]{6}$")
-
     val availableModels: List<String> = listOf(
         "gemini-4-neon",
         "gemini-4-hydrogen",
@@ -342,48 +304,55 @@ object VortexDefaults {
 
     val presetThemes: List<PresetTheme> = listOf(
         PresetTheme("Cyber Cyan", "#00D4FF", "#9D4EDD"),
-        PresetTheme("Emerald Matrix", "#00F5A0", "#00D9F5"),
-        PresetTheme("Solar Ember", "#FF6B00", "#FFD600"),
-        PresetTheme("Neon Rose", "#FF2E93", "#7928CA"),
-        PresetTheme("Void Purple", "#9D4EDD", "#3A0CA3")
+        PresetTheme("Emerald Matrix", "#10B981", "#06B6D4"),
+        PresetTheme("Solar Ember", "#F59E0B", "#EF4444"),
+        PresetTheme("Neon Rose", "#EC4899", "#8B5CF6"),
+        PresetTheme("Void Purple", "#8B5CF6", "#3B82F6")
     )
 
-    val swatchPalette: List<String> = listOf(
-        "#00D4FF",
-        "#00F5A0",
-        "#00D9F5",
-        "#3B82F6",
-        "#9D4EDD",
-        "#7928CA",
-        "#3A0CA3",
-        "#FF2E93",
-        "#FF6B00",
-        "#FFD600"
-    )
+    const val STANDARD_TIMEOUT_SECONDS = 600L
+    const val LAUNCHER_TIMEOUT_SECONDS = 1800L
 
-    fun sanitizeModel(candidate: String?): String {
-        val trimmed = candidate?.trim().orEmpty()
+    fun isValidHex(hex: String?): Boolean {
+        if (hex.isNullOrBlank()) return false
+        val cleaned = hex.trim().removePrefix("#")
+        return (cleaned.length == 6 || cleaned.length == 8) && cleaned.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }
+    }
+
+    fun normalizeHex(hex: String): String {
+        val clean = hex.trim().removePrefix("#").uppercase()
+        return "#$clean"
+    }
+
+    fun sanitizeModel(model: String?): String {
+        if (model.isNullOrBlank()) return availableModels.first()
+        val trimmed = model.trim()
         return if (trimmed in availableModels) trimmed else availableModels.first()
     }
 
     fun sanitizeModelOrder(order: List<String>): List<String> {
-        val validUnique = order.map { it.trim() }.filter { it in availableModels }.distinct()
-        val missing = availableModels.filterNot { it in validUnique }
-        return validUnique + missing
+        val result = mutableListOf<String>()
+        order.forEach { m ->
+            val s = m.trim()
+            if (s in availableModels && !result.contains(s)) {
+                result.add(s)
+            }
+        }
+        availableModels.forEach { m ->
+            if (!result.contains(m)) {
+                result.add(m)
+            }
+        }
+        return result
     }
 
-    fun buildFallbackOrder(startingModel: String, priorityOrder: List<String>): List<String> {
+    fun buildFallbackOrder(startingModel: String, priorityList: List<String>): List<String> {
         val sanitizedStart = sanitizeModel(startingModel)
-        val ordered = sanitizeModelOrder(priorityOrder)
-        return listOf(sanitizedStart) + ordered.filterNot { it == sanitizedStart }
-    }
-
-    fun isValidHex(input: String): Boolean {
-        return hexRegex.matches(input.trim())
-    }
-
-    fun normalizeHex(input: String): String {
-        val clean = input.trim().removePrefix("#").uppercase()
-        return if (clean.length == 6 && hexRegex.matches(clean)) "#$clean" else "#00D4FF"
+        val list = sanitizeModelOrder(priorityList)
+        val ordered = mutableListOf(sanitizedStart)
+        list.forEach { m ->
+            if (m != sanitizedStart) ordered.add(m)
+        }
+        return ordered
     }
 }
