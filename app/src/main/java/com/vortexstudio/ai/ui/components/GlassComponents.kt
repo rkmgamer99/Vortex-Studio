@@ -1,6 +1,5 @@
 package com.vortexstudio.ai.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,12 +28,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vortexstudio.ai.ui.theme.LocalVortexAccents
-import com.vortexstudio.ai.ui.theme.VortexPalette
 
 @Composable
 fun GlassCard(
@@ -134,11 +131,9 @@ fun VortexGradientButton(
             }
             Text(
                 text = text,
-                color = if (enabled) Color(0xFF060A14) else VortexPalette.TextMuted,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = if (enabled) Color(0xFF050811) else Color(0xFF8692A6),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
             )
         }
     }
@@ -147,91 +142,41 @@ fun VortexGradientButton(
 @Composable
 fun GlassPillButton(
     text: String,
+    selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-    tint: Color = VortexPalette.TextPrimary,
-    enabled: Boolean = true,
-    isLoading: Boolean = false
-) {
-    val shape = RoundedCornerShape(12.dp)
-    Surface(
-        modifier = modifier
-            .height(36.dp)
-            .clip(shape)
-            .clickable(enabled = enabled && !isLoading, onClick = onClick),
-        shape = shape,
-        color = tint.copy(alpha = if (enabled) 0.12f else 0.05f),
-        border = BorderStroke(1.dp, tint.copy(alpha = if (enabled) 0.36f else 0.14f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    strokeWidth = 1.8.dp,
-                    color = tint
-                )
-                Spacer(Modifier.width(6.dp))
-            } else if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-            }
-            Text(
-                text = text,
-                color = if (enabled) tint else VortexPalette.TextMuted,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-fun StatusBadge(
-    text: String,
-    color: Color,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null
 ) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(999.dp),
-        color = color.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.42f))
+    val accents = LocalVortexAccents.current
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(if (selected) accents.primary.copy(alpha = 0.22f) else Color(0x331E293B))
+            .border(
+                width = 1.dp,
+                color = if (selected) accents.primary.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.12f),
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = color,
-                    modifier = Modifier.size(12.dp)
+                    tint = if (selected) accents.primary else Color(0xFF94A3B8),
+                    modifier = Modifier.size(14.dp)
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(6.dp))
             }
             Text(
                 text = text,
-                color = color,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                letterSpacing = 0.25.sp
+                color = if (selected) Color.White else Color(0xFF94A3B8),
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             )
         }
     }
