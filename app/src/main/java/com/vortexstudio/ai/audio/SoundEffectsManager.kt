@@ -5,7 +5,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.HapticFeedbackConstants
-import android.view.SoundEffectConstants
 import android.view.View
 import java.lang.ref.WeakReference
 
@@ -23,16 +22,10 @@ class SoundEffectsManager(
     private val isEnabledProvider: () -> Boolean
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val feedbackPrefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val soundManager = SoundManager(context)
 
     @Volatile
     private var attachedViewRef: WeakReference<View>? = null
-
-    @Volatile
-    private var lastObservedProviderState: Boolean? = null
-
-    @Volatile
-    private var explicitSoundOptIn: Boolean = feedbackPrefs.getBoolean(KEY_USER_OPTED_IN_SOUND, false)
 
     fun attachView(view: View) {
         attachedViewRef = WeakReference(view)
@@ -44,22 +37,29 @@ class SoundEffectsManager(
     }
 
     fun isUiSoundActive(): Boolean {
-        val providerState = runCatching { isEnabledProvider() }.getOrDefault(false)
-        return providerState && explicitSoundOptIn
+        return runCatching { isEnabledProvider() }.getOrDefault(false)
     }
 
     fun setUiSoundOptIn(enabled: Boolean) {
-        explicitSoundOptIn = enabled
-        feedbackPrefs.edit().putBoolean(KEY_USER_OPTED_IN_SOUND, enabled).apply()
+        if (enabled) {
+            soundManager.playTap()
+        }
     }
 
     fun play(type: SfxType, force: Boolean = false) {
-        val shouldPlaySoftClick = resolveShouldPlaySoftClick(type, force)
         if (type != SfxType.APP_LAUNCH || force) {
             performHaptic(type)
         }
-        if (shouldPlaySoftClick) {
-            playSoftSystemClick()
+        val shouldPlay = force || runCatching { isEnabledProvider() }.getOrDefault(false)
+        if (shouldPlay) {
+            when (type) {
+                SfxType.APP_LAUNCH -> soundManager.playAppLaunch()
+                SfxType.BUTTON_TAP -> soundManager.playTap()
+                SfxType.TAB_SWITCH -> soundManager.playTabSwitch()
+                SfxType.BUILD_START -> soundManager.playBuildStart()
+                SfxType.WARNING_ERROR -> soundManager.playError()
+                SfxType.BUILD_SUCCESS -> soundManager.playBuildSuccess()
+            }
         }
     }
 
@@ -92,29 +92,6 @@ class SoundEffectsManager(
         }
     }
 
-    private fun resolveShouldPlaySoftClick(type: SfxType, force: Boolean): Boolean {
-        if (force) return true
-        if (type == SfxType.APP_LAUNCH) return false
-
-        val providerEnabled = runCatching { isEnabledProvider() }.getOrDefault(false)
-        val previous = lastObservedProviderState
-        if (previous != null && previous != providerEnabled) {
-            setUiSoundOptIn(providerEnabled)
-        }
-        lastObservedProviderState = providerEnabled
-
-        return providerEnabled && explicitSoundOptIn
-    }
-
-    private fun playSoftSystemClick() {
-        runOnMain {
-            try {
-                attachedViewRef?.get()?.playSoundEffect(SoundEffectConstants.CLICK)
-            } catch (_: Throwable) {
-            }
-        }
-    }
-
     private fun runOnMain(action: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             action()
@@ -125,11 +102,7 @@ class SoundEffectsManager(
 
     fun release() {
         detachView()
+        soundManager.release()
         mainHandler.removeCallbacksAndMessages(null)
-    }
-
-    companion object {
-        private const val PREFS_NAME = "vortex_ui_feedback_prefs"
-        private const val KEY_USER_OPTED_IN_SOUND = "ui_sound_effects_opted_in"
     }
 }
