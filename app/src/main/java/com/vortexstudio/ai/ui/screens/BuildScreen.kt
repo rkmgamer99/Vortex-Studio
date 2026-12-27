@@ -82,6 +82,34 @@ import com.vortexstudio.ai.ui.components.VortexGradientButton
 import com.vortexstudio.ai.ui.theme.LocalVortexAccents
 import com.vortexstudio.ai.ui.theme.VortexPalette
 
+private val JAVA_17_MC_VERSIONS = listOf(
+    "1.20.4", "1.20.1", "1.19.4", "1.18.2", "1.17.1", "1.16.5"
+)
+
+private val JAVA_21_MC_VERSIONS = listOf(
+    "1.21.11", "1.21.10", "1.21.9", "1.21.8", "1.21.7", "1.21.6",
+    "1.21.5", "1.21.4", "1.21.3", "1.21.2", "1.21.1", "1.21",
+    "1.20.6", "1.20.5"
+)
+
+private val JAVA_25_MC_VERSIONS = listOf(
+    "26.3", "26.2", "26.1.2", "26.1"
+)
+
+private fun minecraftVersionsForJava(runtime: JavaRuntime): List<String> = when (runtime.version) {
+    "17" -> JAVA_17_MC_VERSIONS
+    "21" -> JAVA_21_MC_VERSIONS
+    "25" -> JAVA_25_MC_VERSIONS
+    else -> runtime.minecraftVersions
+}
+
+private fun defaultRangeForJava(runtime: JavaRuntime): String = when (runtime.version) {
+    "17" -> "1.16.5 – 1.20.4"
+    "21" -> "1.20.5 – 1.21.11"
+    "25" -> "26.1 – 26.3"
+    else -> runtime.rangeLabel
+}
+
 @Composable
 fun BuildScreen(
     state: VortexUiState,
@@ -98,824 +126,1148 @@ fun BuildScreen(
     onUpdateGodotRealismPreset: (GodotRealismPreset) -> Unit,
     onUpdateRepoName: (String) -> Unit,
     onUpdatePrompt: (String) -> Unit,
-    onSelectModel: (String) -> Unit,
-    onToggleFallback: (Boolean) -> Unit,
-    onStartBuild: () -> Unit,
-    onCancelEdit: () -> Unit
+    onCancelEdit: () -> Unit,
+    onStartBuild: () -> Unit
 ) {
     val accents = LocalVortexAccents.current
-
-    var javaDropdownExpanded by remember { mutableStateOf(false) }
-    var mcDropdownExpanded by remember { mutableStateOf(false) }
-    var modelDropdownExpanded by remember { mutableStateOf(false) }
-
-    val isMinecraftMode = state.selectedMode == BuildMode.PLUGIN || state.selectedMode == BuildMode.MOD
-
-    val toolchain = remember(
-        state.workspaceConfig.minecraftVersion,
-        state.workspaceConfig.selectedJavaRuntime,
-        state.workspaceConfig.universalMode
-    ) {
-        MinecraftJavaMapper.resolveToolchain(
-            minecraftVersion = state.workspaceConfig.minecraftVersion,
-            javaRuntime = state.workspaceConfig.selectedJavaRuntime,
-            universalMode = state.workspaceConfig.universalMode
-        )
-    }
+    val mode = state.selectedMode
+    val config = state.workspaceConfig
+    val activeGroup = mode.workspaceGroup
+    val activeModel = remember(state.activeModel) { VortexDefaults.sanitizeModel(state.activeModel) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Workspace Category Selector
-        item {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "WORKSPACE ARCHITECTURE",
-                    color = accents.primary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp
+        if (state.editingProjectId != null) {
+            item(key = "editing_banner") {
+                EditingProjectBanner(
+                    repoName = state.repoNameInput,
+                    onCancelEdit = onCancelEdit
                 )
-                Spacer(Modifier.height(8.dp))
+            }
+        }
+
+        item(key = "workspace_selector") {
+            GlassCard(highlighted = true) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Layers,
+                            contentDescription = null,
+                            tint = accents.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "WORKSPACE TARGET",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp
+                        )
+                    }
+                    Text(
+                        text = mode.timeoutShortLabel,
+                        color = accents.secondary,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(accents.secondary.copy(alpha = 0.14f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
 
                 LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(WorkspaceGroup.entries) { group ->
-                        val isSelected = state.selectedMode.workspaceGroup == group
-                        val chipShape = RoundedCornerShape(12.dp)
-
-                        Box(
-                            modifier = Modifier
-                                .clip(chipShape)
-                                .background(
-                                    if (isSelected) accents.primary.copy(alpha = 0.22f)
-                                    else VortexPalette.CardBg
-                                )
-                                .border(
-                                    width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = if (isSelected) accents.primary else Color.White.copy(alpha = 0.12f),
-                                    shape = chipShape
-                                )
-                                .clickable {
-                                    onSelectWorkspaceGroup(group)
-                                    when (group) {
-                                        WorkspaceGroup.MINECRAFT_PLUGIN -> onSelectMode(BuildMode.PLUGIN)
-                                        WorkspaceGroup.MINECRAFT_MOD -> onSelectMode(BuildMode.MOD)
-                                        WorkspaceGroup.APP_GAME -> if (state.selectedMode != BuildMode.GODOT_GAME) onSelectMode(BuildMode.ANDROID_APP)
-                                        WorkspaceGroup.SCRIPT_AUTOMATION -> onSelectMode(BuildMode.SCRIPT)
-                                        WorkspaceGroup.MY_EDITION -> onSelectMode(BuildMode.MY_EDITION)
-                                    }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
-                        ) {
-                            Column {
-                                Text(
-                                    text = group.label,
-                                    color = if (isSelected) Color.White else VortexPalette.TextSecondary,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                )
-                                Text(
-                                    text = group.subtitle,
-                                    color = if (isSelected) accents.secondary else VortexPalette.TextMuted,
-                                    fontSize = 10.sp
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Sub-mode Selector for APP_GAME (Android App vs Godot 4)
-        if (state.selectedMode.workspaceGroup == WorkspaceGroup.APP_GAME) {
-            item {
-                GlassCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Target Engine",
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(BuildMode.ANDROID_APP, BuildMode.GODOT_GAME).forEach { m ->
-                                val isSelected = state.selectedMode == m
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (isSelected) accents.primary.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f))
-                                        .border(1.dp, if (isSelected) accents.primary else Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
-                                        .clickable { onSelectMode(m) }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = m.shortLabel,
-                                        color = if (isSelected) Color.White else VortexPalette.TextMuted,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3. Minecraft Configuration (Universal Mode + Two-Step Java & MC Version Selector)
-        if (isMinecraftMode) {
-            item {
-                GlassCard(highlighted = true) {
-                    // Platform or ModLoader Selector
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = if (state.selectedMode == BuildMode.PLUGIN) Icons.Rounded.Layers else Icons.Rounded.Tune,
-                                contentDescription = null,
-                                tint = accents.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = if (state.selectedMode == BuildMode.PLUGIN) "Plugin Platform" else "Mod Loader",
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (state.selectedMode == BuildMode.PLUGIN) {
-                                PluginPlatform.entries.forEach { platform ->
-                                    val isSelected = state.workspaceConfig.pluginPlatform == platform
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (isSelected) accents.primary.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.06f))
-                                            .border(1.dp, if (isSelected) accents.primary else Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
-                                            .clickable { onUpdatePluginPlatform(platform) }
-                                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                                    ) {
-                                        Text(
-                                            text = platform.label,
-                                            color = if (isSelected) Color.White else VortexPalette.TextMuted,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            } else {
-                                ModLoader.entries.forEach { loader ->
-                                    val isSelected = state.workspaceConfig.modLoader == loader
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (isSelected) accents.primary.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.06f))
-                                            .border(1.dp, if (isSelected) accents.primary else Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
-                                            .clickable { onUpdateModLoader(loader) }
-                                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                                    ) {
-                                        Text(
-                                            text = loader.label,
-                                            color = if (isSelected) Color.White else VortexPalette.TextMuted,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = Color.White.copy(alpha = 0.08f))
-
-                    // PROMINENT UNIVERSAL MODE TOGGLE
-                    val universalMode = state.workspaceConfig.universalMode
-                    val toggleCardShape = RoundedCornerShape(14.dp)
-                    val toggleBgBrush = if (universalMode) {
-                        Brush.horizontalGradient(
-                            listOf(
-                                accents.primary.copy(alpha = 0.22f),
-                                accents.secondary.copy(alpha = 0.18f)
-                            )
-                        )
-                    } else {
-                        Brush.horizontalGradient(
-                            listOf(
-                                Color.White.copy(alpha = 0.04f),
-                                Color.White.copy(alpha = 0.02f)
-                            )
+                    items(WorkspaceGroup.entries, key = { it.name }) { group ->
+                        val selected = group == activeGroup
+                        SelectorPill(
+                            label = group.label,
+                            subtitle = group.subtitle,
+                            selected = selected,
+                            onClick = { onSelectWorkspaceGroup(group) }
                         )
                     }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(toggleCardShape)
-                            .background(toggleBgBrush)
-                            .border(
-                                width = if (universalMode) 1.5.dp else 1.dp,
-                                color = if (universalMode) accents.primary else Color.White.copy(alpha = 0.10f),
-                                shape = toggleCardShape
-                            )
-                            .padding(14.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = if (universalMode) accents.primary else VortexPalette.TextMuted,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = "Universal Mode (All Versions)",
-                                        color = if (universalMode) Color.White else VortexPalette.TextSecondary,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = if (universalMode) {
-                                        "Broad multi-version compatibility (1.16.5 – 1.21.11 / 26.x). AI injects safe reflection adapters and universal CI toolchain."
-                                    } else {
-                                        "Target a specific Minecraft release with calibrated Java toolchain."
-                                    },
-                                    color = if (universalMode) VortexPalette.TextSecondary else VortexPalette.TextMuted,
-                                    fontSize = 11.sp,
-                                    lineHeight = 15.sp
-                                )
-                            }
-
-                            Switch(
-                                checked = universalMode,
-                                onCheckedChange = { onUpdateUniversalMode(it) },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = accents.primary,
-                                    uncheckedThumbColor = VortexPalette.TextMuted,
-                                    uncheckedTrackColor = Color.White.copy(alpha = 0.12f)
-                                )
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(14.dp))
-
-                    // TWO-STEP DROPDOWNS: JAVA RUNTIME (STEP A) & MINECRAFT VERSION (STEP B)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .alpha(if (universalMode) 0.42f else 1f)
-                    ) {
-                        // Step A: Java Runtime Dropdown
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Step A: Java Runtime",
-                                color = VortexPalette.TextSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            if (universalMode) {
-                                Text(
-                                    text = "Auto (Universal)",
-                                    color = accents.primary,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-
-                        Spacer(Modifier.height(6.dp))
-
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            val selectedRuntime = state.workspaceConfig.selectedJavaRuntime
-                            val dropdownShape = RoundedCornerShape(10.dp)
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(dropdownShape)
-                                    .background(Color.White.copy(alpha = 0.05f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.14f), dropdownShape)
-                                    .clickable(enabled = !universalMode) {
-                                        javaDropdownExpanded = true
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Memory,
-                                        contentDescription = null,
-                                        tint = accents.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                    Column {
-                                        Text(
-                                            text = selectedRuntime.label,
-                                            color = Color.White,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = "Supports MC ${selectedRuntime.rangeLabel} · Gradle ${selectedRuntime.gradleVersion}",
-                                            color = VortexPalette.TextMuted,
-                                            fontSize = 10.sp
-                                        )
-                                    }
-                                }
-                                Icon(
-                                    imageVector = Icons.Rounded.ExpandMore,
-                                    contentDescription = null,
-                                    tint = if (universalMode) Color.Transparent else VortexPalette.TextMuted
-                                )
-                            }
-
-                            DropdownMenu(
-                                expanded = javaDropdownExpanded && !universalMode,
-                                onDismissRequest = { javaDropdownExpanded = false },
-                                modifier = Modifier
-                                    .background(VortexPalette.CardBg)
-                                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
-                            ) {
-                                JavaRuntime.entries.forEach { runtime ->
-                                    val isCurrent = runtime == selectedRuntime
-                                    DropdownMenuItem(
-                                        text = {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Column {
-                                                    Text(
-                                                        text = runtime.label,
-                                                        color = if (isCurrent) accents.primary else Color.White,
-                                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                                        fontSize = 13.sp
-                                                    )
-                                                    Text(
-                                                        text = "MC ${runtime.rangeLabel} (Gradle ${runtime.gradleVersion})",
-                                                        color = VortexPalette.TextMuted,
-                                                        fontSize = 10.sp
-                                                    )
-                                                }
-                                                if (isCurrent) {
-                                                    Spacer(Modifier.width(12.dp))
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Check,
-                                                        contentDescription = null,
-                                                        tint = accents.primary,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            }
-                                        },
-                                        onClick = {
-                                            javaDropdownExpanded = false
-                                            onUpdateJavaRuntime(runtime)
-                                            if (!runtime.minecraftVersions.contains(state.workspaceConfig.minecraftVersion)) {
-                                                onUpdateMinecraftVersion(runtime.minecraftVersions.first())
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-
-                        // Step B: Minecraft Version Dropdown (Filtered strictly by selected Java Runtime)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Step B: Minecraft Version (${state.workspaceConfig.selectedJavaRuntime.label})",
-                                color = VortexPalette.TextSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "${state.workspaceConfig.selectedJavaRuntime.minecraftVersions.size} releases",
-                                color = VortexPalette.TextMuted,
-                                fontSize = 10.sp
-                            )
-                        }
-
-                        Spacer(Modifier.height(6.dp))
-
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            val selectedVersion = state.workspaceConfig.minecraftVersion
-                            val dropdownShape = RoundedCornerShape(10.dp)
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(dropdownShape)
-                                    .background(Color.White.copy(alpha = 0.05f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.14f), dropdownShape)
-                                    .clickable(enabled = !universalMode) {
-                                        mcDropdownExpanded = true
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Code,
-                                        contentDescription = null,
-                                        tint = accents.secondary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                    Column {
-                                        Text(
-                                            text = if (universalMode) "Universal (1.16.5 – 1.21.11 / 26.x)" else "Minecraft $selectedVersion",
-                                            color = Color.White,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = if (universalMode) "Multi-version target" else "Toolchain: JDK ${toolchain.javaVersion} · Gradle ${toolchain.gradleVersion}",
-                                            color = VortexPalette.TextMuted,
-                                            fontSize = 10.sp
-                                        )
-                                    }
-                                }
-                                Icon(
-                                    imageVector = Icons.Rounded.ExpandMore,
-                                    contentDescription = null,
-                                    tint = if (universalMode) Color.Transparent else VortexPalette.TextMuted
-                                )
-                            }
-
-                            DropdownMenu(
-                                expanded = mcDropdownExpanded && !universalMode,
-                                onDismissRequest = { mcDropdownExpanded = false },
-                                modifier = Modifier
-                                    .background(VortexPalette.CardBg)
-                                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
-                                    .heightIn(max = 280.dp)
-                            ) {
-                                state.workspaceConfig.selectedJavaRuntime.minecraftVersions.forEach { version ->
-                                    val isCurrent = version == selectedVersion
-                                    DropdownMenuItem(
-                                        text = {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = "Minecraft $version",
-                                                    color = if (isCurrent) accents.primary else Color.White,
-                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                                    fontSize = 13.sp
-                                                )
-                                                if (isCurrent) {
-                                                    Spacer(Modifier.width(16.dp))
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Check,
-                                                        contentDescription = null,
-                                                        tint = accents.primary,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            }
-                                        },
-                                        onClick = {
-                                            mcDropdownExpanded = false
-                                            onUpdateMinecraftVersion(version)
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-
-                    // Toolchain Summary Banner
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color.White.copy(alpha = 0.04f))
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
-                                contentDescription = null,
-                                tint = accents.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (universalMode) {
-                                    "Universal CI: JDK 17 (bytecode 17 target) + Gradle 8.8 with runtime compatibility reflection."
-                                } else {
-                                    "GitHub Actions Toolchain: JDK ${toolchain.javaVersion} (bytecode ${toolchain.bytecodeTarget}) + Gradle ${toolchain.gradleVersion}"
-                                },
-                                color = VortexPalette.TextMuted,
-                                fontSize = 10.sp,
-                                maxLines = 2
-                            )
-                        }
-                    }
                 }
-            }
-        }
 
-        // 4. Godot 4 Customization (When in Godot mode)
-        if (state.selectedMode == BuildMode.GODOT_GAME) {
-            item {
-                GlassCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(imageVector = Icons.Rounded.SportsEsports, contentDescription = null, tint = accents.primary, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(text = "Godot 4 3D Preset", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(GodotGamePreset.entries) { preset ->
-                            val isSelected = state.workspaceConfig.godotGamePreset == preset
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isSelected) accents.primary.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.06f))
-                                    .border(1.dp, if (isSelected) accents.primary else Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
-                                    .clickable { onUpdateGodotGamePreset(preset) }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = preset.label,
-                                    color = if (isSelected) Color.White else VortexPalette.TextMuted,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5. Script Runtime Selector (When in Script mode)
-        if (state.selectedMode == BuildMode.SCRIPT) {
-            item {
-                GlassCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(imageVector = Icons.Rounded.Terminal, contentDescription = null, tint = accents.primary, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(text = "Scripting Engine", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ScriptRuntime.entries.forEach { runtime ->
-                            val isSelected = state.workspaceConfig.scriptRuntime == runtime
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isSelected) accents.primary.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.06f))
-                                    .border(1.dp, if (isSelected) accents.primary else Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
-                                    .clickable { onUpdateScriptRuntime(runtime) }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = runtime.label,
-                                    color = if (isSelected) Color.White else VortexPalette.TextMuted,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 6. Project Specification (Repo Name & Prompt)
-        item {
-            GlassCard {
                 AnimatedVisibility(
-                    visible = state.editingProjectId != null,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
+                    visible = activeGroup == WorkspaceGroup.APP_GAME,
+                    enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                    exit = shrinkVertically(tween(180)) + fadeOut(tween(150))
                 ) {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(accents.primary.copy(alpha = 0.15f))
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Updating existing project",
-                                color = accents.primary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            IconButton(onClick = onCancelEdit, modifier = Modifier.size(24.dp)) {
-                                Icon(imageVector = Icons.Rounded.Close, contentDescription = "Cancel", tint = Color.White, modifier = Modifier.size(16.dp))
-                            }
-                        }
+                    Column(modifier = Modifier.padding(top = 12.dp)) {
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                         Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CompactModeTab(
+                                label = "Android App",
+                                selected = mode == BuildMode.ANDROID_APP,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onSelectMode(BuildMode.ANDROID_APP) }
+                            )
+                            CompactModeTab(
+                                label = "Godot 4 3D",
+                                selected = mode == BuildMode.GODOT_GAME,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onSelectMode(BuildMode.GODOT_GAME) }
+                            )
+                        }
                     }
                 }
+            }
+        }
+
+        if (mode == BuildMode.PLUGIN || mode == BuildMode.MOD) {
+            item(key = "minecraft_config") {
+                MinecraftBuildConfigCard(
+                    mode = mode,
+                    pluginPlatform = config.pluginPlatform,
+                    modLoader = config.modLoader,
+                    selectedJava = config.selectedJavaRuntime,
+                    minecraftVersion = config.minecraftVersion,
+                    universalMode = config.universalMode,
+                    onUpdatePluginPlatform = onUpdatePluginPlatform,
+                    onUpdateModLoader = onUpdateModLoader,
+                    onUpdateJavaRuntime = onUpdateJavaRuntime,
+                    onUpdateMinecraftVersion = onUpdateMinecraftVersion,
+                    onUpdateUniversalMode = onUpdateUniversalMode
+                )
+            }
+        }
+
+        if (mode == BuildMode.SCRIPT) {
+            item(key = "script_config") {
+                ScriptConfigCard(
+                    selectedRuntime = config.scriptRuntime,
+                    onUpdateScriptRuntime = onUpdateScriptRuntime
+                )
+            }
+        }
+
+        if (mode == BuildMode.GODOT_GAME) {
+            item(key = "godot_config") {
+                GodotConfigCard(
+                    preset = config.godotGamePreset,
+                    graphicsTier = config.godotGraphicsTier,
+                    realismPreset = config.godotRealismPreset,
+                    onUpdateGodotGamePreset = onUpdateGodotGamePreset,
+                    onUpdateGodotGraphicsTier = onUpdateGodotGraphicsTier,
+                    onUpdateGodotRealismPreset = onUpdateGodotRealismPreset
+                )
+            }
+        }
+
+        if (mode == BuildMode.MY_EDITION) {
+            item(key = "my_edition_info") {
+                MyEditionInfoCard(timeoutLabel = mode.timeoutLabel)
+            }
+        }
+
+        item(key = "project_inputs") {
+            GlassCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = accents.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "PROJECT BLUEPRINT",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
 
                 Text(
                     text = "Repository Name",
-                    color = VortexPalette.TextSecondary,
+                    color = Color.White.copy(alpha = 0.85f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = state.repoNameInput,
                     onValueChange = onUpdateRepoName,
-                    placeholder = { Text("e.g. MyVortexMod", color = VortexPalette.TextMuted, fontSize = 13.sp) },
-                    singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = accents.primary,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
-                        focusedContainerColor = Color.White.copy(alpha = 0.04f),
-                        unfocusedContainerColor = Color.White.copy(alpha = 0.03f)
-                    )
+                    singleLine = true,
+                    enabled = !state.isBuilding,
+                    placeholder = {
+                        Text(
+                            text = when (mode) {
+                                BuildMode.PLUGIN -> "e.g. VortexEconomyPlugin"
+                                BuildMode.MOD -> "e.g. VortexSkyblockMod"
+                                BuildMode.GODOT_GAME -> "e.g. VortexDrift3D"
+                                BuildMode.SCRIPT -> "e.g. VortexAutoBackup"
+                                BuildMode.MY_EDITION -> "e.g. MyVortexLauncher"
+                                BuildMode.ANDROID_APP -> "e.g. VortexNotesApp"
+                            },
+                            color = VortexPalette.TextMuted
+                        )
+                    },
+                    colors = vortexFieldColors(accents.primary),
+                    shape = RoundedCornerShape(12.dp)
                 )
 
                 Spacer(Modifier.height(14.dp))
 
                 Text(
-                    text = "AI Forge Instructions",
-                    color = VortexPalette.TextSecondary,
+                    text = "Build Prompt",
+                    color = Color.White.copy(alpha = 0.85f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = state.promptInput,
                     onValueChange = onUpdatePrompt,
-                    placeholder = { Text(state.selectedMode.placeholderHint, color = VortexPalette.TextMuted, fontSize = 12.sp) },
-                    minLines = 4,
-                    maxLines = 8,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = accents.primary,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
-                        focusedContainerColor = Color.White.copy(alpha = 0.04f),
-                        unfocusedContainerColor = Color.White.copy(alpha = 0.03f)
-                    )
-                )
-            }
-        }
-
-        // 7. AI Model & Fallback Selection
-        item {
-            GlassCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "AI Engine",
-                        color = VortexPalette.TextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 148.dp),
+                    enabled = !state.isBuilding,
+                    placeholder = {
                         Text(
-                            text = "Fallback",
+                            text = mode.placeholderHint,
                             color = VortexPalette.TextMuted,
-                            fontSize = 11.sp
+                            fontSize = 13.sp
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Switch(
-                            checked = state.fallbackEnabled,
-                            onCheckedChange = onToggleFallback,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = accents.primary,
-                                uncheckedThumbColor = VortexPalette.TextMuted,
-                                uncheckedTrackColor = Color.White.copy(alpha = 0.12f)
-                            ),
-                            modifier = Modifier.size(36.dp, 24.dp)
-                        )
-                    }
-                }
+                    },
+                    colors = vortexFieldColors(accents.primary),
+                    shape = RoundedCornerShape(12.dp)
+                )
 
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(14.dp))
 
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    val dropdownShape = RoundedCornerShape(10.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White.copy(alpha = 0.05f))
+                        .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(dropdownShape)
-                            .background(Color.White.copy(alpha = 0.05f))
-                            .border(1.dp, Color.White.copy(alpha = 0.14f), dropdownShape)
-                            .clickable { modelDropdownExpanded = true }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = accents.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(7.dp))
                         Text(
-                            text = state.activeModel,
-                            color = Color.White,
-                            fontSize = 12.sp,
+                            text = activeModel,
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Icon(imageVector = Icons.Rounded.ExpandMore, contentDescription = null, tint = VortexPalette.TextMuted)
                     }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = mode.timeoutLabel,
+                        color = VortexPalette.TextMuted,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
 
-                    DropdownMenu(
-                        expanded = modelDropdownExpanded,
-                        onDismissRequest = { modelDropdownExpanded = false },
-                        modifier = Modifier
-                            .background(VortexPalette.CardBg)
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
-                    ) {
-                        state.modelPriorityOrder.forEach { model ->
-                            val isSelected = model == state.activeModel
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = model,
-                                        color = if (isSelected) accents.primary else Color.White,
-                                        fontSize = 12.sp,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                },
-                                onClick = {
-                                    modelDropdownExpanded = false
-                                    onSelectModel(model)
-                                }
-                            )
-                        }
-                    }
+                Spacer(Modifier.height(14.dp))
+
+                val canBuild = !state.isBuilding &&
+                    state.repoNameInput.isNotBlank() &&
+                    state.promptInput.isNotBlank()
+
+                VortexGradientButton(
+                    text = when {
+                        state.isBuilding -> "Forging Build Pipeline..."
+                        state.editingProjectId != null -> "Rebuild & Push Update"
+                        else -> "Forge & Push to GitHub"
+                    },
+                    onClick = onStartBuild,
+                    enabled = canBuild,
+                    isLoading = state.isBuilding,
+                    icon = Icons.Rounded.RocketLaunch
+                )
+            }
+        }
+
+        item(key = "bottom_spacer") {
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun MinecraftBuildConfigCard(
+    mode: BuildMode,
+    pluginPlatform: PluginPlatform,
+    modLoader: ModLoader,
+    selectedJava: JavaRuntime,
+    minecraftVersion: String,
+    universalMode: Boolean,
+    onUpdatePluginPlatform: (PluginPlatform) -> Unit,
+    onUpdateModLoader: (ModLoader) -> Unit,
+    onUpdateJavaRuntime: (JavaRuntime) -> Unit,
+    onUpdateMinecraftVersion: (String) -> Unit,
+    onUpdateUniversalMode: (Boolean) -> Unit
+) {
+    val accents = LocalVortexAccents.current
+    var javaMenuExpanded by remember { mutableStateOf(false) }
+    var mcMenuExpanded by remember { mutableStateOf(false) }
+
+    val compatibleMcVersions = remember(selectedJava) {
+        minecraftVersionsForJava(selectedJava)
+    }
+    val effectiveMcVersion = remember(minecraftVersion, compatibleMcVersions) {
+        if (minecraftVersion in compatibleMcVersions) {
+            minecraftVersion
+        } else {
+            compatibleMcVersions.first()
+        }
+    }
+    val resolvedToolchain = remember(effectiveMcVersion, selectedJava, universalMode) {
+        MinecraftJavaMapper.resolveToolchain(
+            minecraftVersion = effectiveMcVersion,
+            javaRuntime = selectedJava,
+            universalMode = universalMode
+        )
+    }
+
+    GlassCard(highlighted = universalMode) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Code,
+                    contentDescription = null,
+                    tint = accents.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (mode == BuildMode.PLUGIN) {
+                        "MC PLUGIN PLATFORM"
+                    } else {
+                        "MC MOD LOADER"
+                    },
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                )
+            }
+            Text(
+                text = if (mode == BuildMode.PLUGIN) pluginPlatform.label else modLoader.label,
+                color = accents.primary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(accents.primary.copy(alpha = 0.14f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        if (mode == BuildMode.PLUGIN) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PluginPlatform.entries.forEach { platform ->
+                    CompactModeTab(
+                        label = platform.label,
+                        selected = platform == pluginPlatform,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onUpdatePluginPlatform(platform) }
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ModLoader.entries.forEach { loader ->
+                    CompactModeTab(
+                        label = loader.label,
+                        selected = loader == modLoader,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onUpdateModLoader(loader) }
+                    )
                 }
             }
         }
 
-        // 8. Build Button
-        item {
-            val canBuild = !state.isBuilding && state.repoNameInput.isNotBlank() && state.promptInput.isNotBlank()
-            VortexGradientButton(
-                text = when {
-                    state.isBuilding -> "Forging & Deploying..."
-                    state.editingProjectId != null -> "Update & Rebuild Project"
-                    state.selectedMode.requiresPersistentKeystore -> "Forge Signed APK & Deploy"
-                    else -> "Forge Project & Deploy on GitHub"
+        Spacer(Modifier.height(14.dp))
+        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+        Spacer(Modifier.height(14.dp))
+
+        val toggleShape = RoundedCornerShape(14.dp)
+        val toggleBorder = if (universalMode) {
+            accents.borderBrush
+        } else {
+            Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.14f),
+                    Color.White.copy(alpha = 0.08f)
+                )
+            )
+        }
+        val toggleBg = if (universalMode) {
+            Brush.horizontalGradient(
+                listOf(
+                    accents.primary.copy(alpha = 0.18f),
+                    accents.secondary.copy(alpha = 0.14f)
+                )
+            )
+        } else {
+            Brush.horizontalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.04f),
+                    Color.White.copy(alpha = 0.03f)
+                )
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(toggleShape)
+                .background(toggleBg)
+                .border(width = if (universalMode) 1.2.dp else 1.dp, brush = toggleBorder, shape = toggleShape)
+                .clickable {
+                    val next = !universalMode
+                    if (next) {
+                        javaMenuExpanded = false
+                        mcMenuExpanded = false
+                    }
+                    onUpdateUniversalMode(next)
+                }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (universalMode) {
+                                accents.primary.copy(alpha = 0.22f)
+                            } else {
+                                Color.White.copy(alpha = 0.08f)
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = if (universalMode) accents.primary else Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = "Universal Mode (All Versions)",
+                        color = Color.White,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = if (universalMode) {
+                            "Broad multi-version compatibility enabled for AI & CI"
+                        } else {
+                            "Off — pick an exact Java runtime & Minecraft version"
+                        },
+                        color = if (universalMode) {
+                            Color.White.copy(alpha = 0.85f)
+                        } else {
+                            VortexPalette.TextMuted
+                        },
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Switch(
+                checked = universalMode,
+                onCheckedChange = { enabled ->
+                    if (enabled) {
+                        javaMenuExpanded = false
+                        mcMenuExpanded = false
+                    }
+                    onUpdateUniversalMode(enabled)
                 },
-                icon = Icons.Rounded.RocketLaunch,
-                enabled = canBuild,
-                isLoading = state.isBuilding,
-                onClick = onStartBuild,
-                modifier = Modifier.fillMaxWidth().height(52.dp)
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = accents.primary,
+                    uncheckedThumbColor = Color.White.copy(alpha = 0.8f),
+                    uncheckedTrackColor = Color.White.copy(alpha = 0.14f),
+                    uncheckedBorderColor = Color.White.copy(alpha = 0.24f)
+                )
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (universalMode) 0.42f else 1f),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TwoStepDropdownField(
+                stepBadge = "STEP A",
+                label = "Java Runtime",
+                displayValue = "${selectedJava.label}  (${defaultRangeForJava(selectedJava)})",
+                supportingText = "Gradle ${selectedJava.gradleVersion} compatible runtime",
+                enabled = !universalMode,
+                expanded = javaMenuExpanded && !universalMode,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Memory,
+                        contentDescription = null,
+                        tint = accents.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                onToggleExpand = {
+                    if (!universalMode) {
+                        mcMenuExpanded = false
+                        javaMenuExpanded = !javaMenuExpanded
+                    }
+                },
+                onDismiss = { javaMenuExpanded = false }
+            ) {
+                JavaRuntime.entries.forEach { runtime ->
+                    val isSelected = runtime == selectedJava
+                    val range = defaultRangeForJava(runtime)
+                    val count = minecraftVersionsForJava(runtime).size
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(
+                                    text = "${runtime.label}  ·  $range",
+                                    color = if (isSelected) accents.primary else Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                                Text(
+                                    text = "$count versions · Gradle ${runtime.gradleVersion}",
+                                    color = VortexPalette.TextMuted,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        },
+                        trailingIcon = {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Selected",
+                                    tint = accents.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        },
+                        onClick = {
+                            javaMenuExpanded = false
+                            onUpdateJavaRuntime(runtime)
+                            val nextVersions = minecraftVersionsForJava(runtime)
+                            if (minecraftVersion !in nextVersions) {
+                                onUpdateMinecraftVersion(nextVersions.first())
+                            }
+                        }
+                    )
+                }
+            }
+
+            TwoStepDropdownField(
+                stepBadge = "STEP B",
+                label = "Minecraft Version (${selectedJava.label})",
+                displayValue = "Minecraft $effectiveMcVersion",
+                supportingText = "${compatibleMcVersions.size} versions supported by ${selectedJava.label}",
+                enabled = !universalMode,
+                expanded = mcMenuExpanded && !universalMode,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Layers,
+                        contentDescription = null,
+                        tint = accents.secondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                onToggleExpand = {
+                    if (!universalMode) {
+                        javaMenuExpanded = false
+                        mcMenuExpanded = !mcMenuExpanded
+                    }
+                },
+                onDismiss = { mcMenuExpanded = false }
+            ) {
+                compatibleMcVersions.forEach { version ->
+                    val isSelected = version == effectiveMcVersion
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "Minecraft $version",
+                                color = if (isSelected) accents.primary else Color.White,
+                                fontSize = 13.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        trailingIcon = {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Selected",
+                                    tint = accents.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        },
+                        onClick = {
+                            mcMenuExpanded = false
+                            onUpdateMinecraftVersion(version)
+                        }
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    if (universalMode) {
+                        accents.primary.copy(alpha = 0.12f)
+                    } else {
+                        accents.secondary.copy(alpha = 0.10f)
+                    }
+                )
+                .border(
+                    width = 1.dp,
+                    color = if (universalMode) {
+                        accents.primary.copy(alpha = 0.36f)
+                    } else {
+                        accents.secondary.copy(alpha = 0.30f)
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Info,
+                contentDescription = null,
+                tint = if (universalMode) accents.primary else accents.secondary,
+                modifier = Modifier
+                    .padding(top = 1.dp)
+                    .size(16.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (universalMode) {
+                        "GITHUB ACTIONS · UNIVERSAL COMPATIBILITY"
+                    } else {
+                        "GITHUB ACTIONS · EXACT TOOLCHAIN"
+                    },
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.9.sp
+                )
+                Text(
+                    text = if (universalMode) {
+                        "Targets MC 1.16.5 – 1.21.11 / 26.x with cross-version-safe APIs. Builds with Java ${resolvedToolchain.javaVersion} (bytecode ${resolvedToolchain.bytecodeTarget}) & Gradle ${resolvedToolchain.gradleVersion}."
+                    } else {
+                        "MC $effectiveMcVersion · Java ${resolvedToolchain.javaVersion} (bytecode ${resolvedToolchain.bytecodeTarget}) · Gradle ${resolvedToolchain.gradleVersion}"
+                    },
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    fontFamily = if (universalMode) FontFamily.Default else FontFamily.Monospace
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TwoStepDropdownField(
+    stepBadge: String,
+    label: String,
+    displayValue: String,
+    supportingText: String,
+    enabled: Boolean,
+    expanded: Boolean,
+    leadingIcon: @Composable () -> Unit,
+    onToggleExpand: () -> Unit,
+    onDismiss: () -> Unit,
+    menuContent: @Composable () -> Unit
+) {
+    val accents = LocalVortexAccents.current
+    val shape = RoundedCornerShape(12.dp)
+    val borderColor = when {
+        !enabled -> Color.White.copy(alpha = 0.10f)
+        expanded -> accents.primary.copy(alpha = 0.85f)
+        else -> Color.White.copy(alpha = 0.16f)
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = stepBadge,
+                color = if (enabled) accents.primary else VortexPalette.TextMuted,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.8.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(
+                        if (enabled) {
+                            accents.primary.copy(alpha = 0.16f)
+                        } else {
+                            Color.White.copy(alpha = 0.06f)
+                        }
+                    )
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+            Text(
+                text = label,
+                color = if (enabled) Color.White.copy(alpha = 0.9f) else VortexPalette.TextMuted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(Color(0xB30F162A))
+                    .border(width = if (expanded) 1.3.dp else 1.dp, color = borderColor, shape = shape)
+                    .clickable(enabled = enabled, onClick = onToggleExpand)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    leadingIcon()
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = displayValue,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (enabled) supportingText else "Disabled while Universal Mode is ON",
+                            color = VortexPalette.TextMuted,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = "Select",
+                    tint = if (enabled) Color.White.copy(alpha = 0.8f) else VortexPalette.TextMuted,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = onDismiss,
+                modifier = Modifier
+                    .background(Color(0xFF131A2E))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                    .heightIn(max = 280.dp)
+            ) {
+                menuContent()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScriptConfigCard(
+    selectedRuntime: ScriptRuntime,
+    onUpdateScriptRuntime: (ScriptRuntime) -> Unit
+) {
+    val accents = LocalVortexAccents.current
+    GlassCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Rounded.Terminal,
+                contentDescription = null,
+                tint = accents.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "SCRIPT RUNTIME",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ScriptRuntime.entries.forEach { runtime ->
+                CompactModeTab(
+                    label = "${runtime.label} (.${runtime.fileExt})",
+                    selected = runtime == selectedRuntime,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onUpdateScriptRuntime(runtime) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GodotConfigCard(
+    preset: GodotGamePreset,
+    graphicsTier: GodotGraphicsTier,
+    realismPreset: GodotRealismPreset,
+    onUpdateGodotGamePreset: (GodotGamePreset) -> Unit,
+    onUpdateGodotGraphicsTier: (GodotGraphicsTier) -> Unit,
+    onUpdateGodotRealismPreset: (GodotRealismPreset) -> Unit
+) {
+    val accents = LocalVortexAccents.current
+    GlassCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Rounded.SportsEsports,
+                contentDescription = null,
+                tint = accents.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "GODOT 4 3D CONFIGURATION",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = "Game Preset",
+            color = Color.White.copy(alpha = 0.85f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(6.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(GodotGamePreset.entries, key = { it.name }) { item ->
+                CompactChip(
+                    label = item.label,
+                    selected = item == preset,
+                    onClick = { onUpdateGodotGamePreset(item) }
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "Graphics Tier",
+            color = Color.White.copy(alpha = 0.85f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(6.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(GodotGraphicsTier.entries, key = { it.name }) { item ->
+                CompactChip(
+                    label = item.label,
+                    selected = item == graphicsTier,
+                    onClick = { onUpdateGodotGraphicsTier(item) }
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "Realism Profile",
+            color = Color.White.copy(alpha = 0.85f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(6.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(GodotRealismPreset.entries, key = { it.name }) { item ->
+                CompactChip(
+                    label = item.label,
+                    selected = item == realismPreset,
+                    onClick = { onUpdateGodotRealismPreset(item) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MyEditionInfoCard(timeoutLabel: String) {
+    val accents = LocalVortexAccents.current
+    GlassCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                tint = accents.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "MY EDITION · LAUNCHER PIPELINE",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Extended $timeoutLabel AI generation window enabled with persistent keystore signing for seamless in-place APK upgrades.",
+            color = Color.White.copy(alpha = 0.82f),
+            fontSize = 12.sp,
+            lineHeight = 17.sp
+        )
+    }
+}
+
+@Composable
+private fun EditingProjectBanner(
+    repoName: String,
+    onCancelEdit: () -> Unit
+) {
+    val accents = LocalVortexAccents.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(accents.primary.copy(alpha = 0.14f))
+            .border(1.dp, accents.primary.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+            .padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "EDITING EXISTING PROJECT",
+                color = accents.primary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.sp
+            )
+            Text(
+                text = repoName.ifBlank { "Unnamed Repository" },
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(onClick = onCancelEdit) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Cancel Edit",
+                tint = Color.White
             )
         }
     }
 }
+
+@Composable
+private fun SelectorPill(
+    label: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val accents = LocalVortexAccents.current
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier = Modifier
+            .clip(shape)
+            .background(
+                if (selected) {
+                    accents.buttonBrush
+                } else {
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.06f),
+                            Color.White.copy(alpha = 0.04f)
+                        )
+                    )
+                }
+            )
+            .border(
+                width = if (selected) 1.dp else 1.dp,
+                color = if (selected) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.12f),
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = subtitle,
+            color = if (selected) Color.White.copy(alpha = 0.88f) else VortexPalette.TextMuted,
+            fontSize = 10.sp,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun CompactModeTab(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val accents = LocalVortexAccents.current
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                if (selected) accents.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f)
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) accents.primary else Color.White.copy(alpha = 0.12f),
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color.White else VortexPalette.TextMuted,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun CompactChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val accents = LocalVortexAccents.current
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(
+                if (selected) accents.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f)
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) accents.primary else Color.White.copy(alpha = 0.12f),
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color.White else VortexPalette.TextMuted,
+            fontSize = 11.5.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun vortexFieldColors(accent: Color) = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = accent,
+    unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
+    focusedTextColor = Color.White,
+    unfocusedTextColor = Color.White,
+    focusedPlaceholderColor = VortexPalette.TextMuted,
+    unfocusedPlaceholderColor = VortexPalette.TextMuted,
+    cursorColor = accent,
+    focusedContainerColor = Color(0xB30F162A),
+    unfocusedContainerColor = Color(0x990F162A)
+)
