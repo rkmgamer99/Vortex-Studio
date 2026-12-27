@@ -103,85 +103,182 @@ fun LiveScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Live Terminal Stream (${filteredLogs.size})",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color.White.copy(alpha = 0.06f),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0x331E293B))
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable { onDiagnose() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.rounded.HealthAndSafety, contentDescription = null, tint = accents.primary, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Diagnose", fontSize = 11.sp, color = Color.White)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.HealthAndSafety,
+                            contentDescription = "Diagnose",
+                            tint = accents.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (state.isDiagnosing) "Diagnosing..." else "Diagnose",
+                            color = VortexPalette.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
                 }
-                Spacer(Modifier.width(8.dp))
-                Box(
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color.White.copy(alpha = 0.06f),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0x331E293B))
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable { onClearLogs() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.rounded.DeleteOutline, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Clear", fontSize = 11.sp, color = Color(0xFFEF4444))
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Clear Logs",
+                            tint = VortexPalette.LogErr,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Clear",
+                            color = VortexPalette.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
                 }
             }
+
+            if (state.activeProjectLogFilterId != null) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = accents.primary.copy(alpha = 0.16f),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onClearProjectFilter() }
+                ) {
+                    Text(
+                        text = "Filtered (Reset)",
+                        color = accents.primary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            } else {
+                Text(
+                    text = "${filteredLogs.size} logs",
+                    color = VortexPalette.TextMuted,
+                    fontSize = 12.sp
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            GlassPillButton(
+                text = if (state.fallbackEnabled) "Fallback: ON" else "Fallback: OFF",
+                selected = state.fallbackEnabled,
+                onClick = onToggleFallback
+            )
+            GlassPillButton(
+                text = if (state.autoFixEnabled) "AutoFix: ON" else "AutoFix: OFF",
+                selected = state.autoFixEnabled,
+                onClick = onToggleAutoFix
+            )
+            GlassPillButton(
+                text = "Timeout: ${state.timeoutMode.name}",
+                selected = false,
+                onClick = onCycleTimeout
+            )
         }
 
         GlassCard(
             modifier = Modifier
-                .fillMaxWidth()
                 .weight(1f)
+                .fillMaxWidth(),
+            highlighted = false
         ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                items(filteredLogs, key = { it.id }) {
-                    val color = when (it.level) {
-                        LogLevel.INFO -> VortexPalette.LogInfo
-                        LogLevel.BUILD -> VortexPalette.LogBuild
-                        LogLevel.API -> VortexPalette.LogApi
-                        LogLevel.SUCCESS -> VortexPalette.LogOk
-                        LogLevel.WARN -> VortexPalette.LogWarn
-                        LogLevel.ERROR -> VortexPalette.LogErr
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Text(
-                            text = "[${it.timestamp}] ",
-                            color = VortexPalette.TextMuted,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        Text(
-                            text = "${it.level.name}: ",
-                            color = color,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        Text(
-                            text = it.message,
-                            color = VortexPalette.TextPrimary,
-                            fontSize = 11.5.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
+            if (filteredLogs.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No logs recorded yet.",
+                        color = VortexPalette.TextMuted,
+                        fontSize = 13.sp
+                    )
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(filteredLogs, key = { it.id }) {
+                        val levelColor = when (it.level) {
+                            LogLevel.INFO -> VortexPalette.LogInfo
+                            LogLevel.WARN -> VortexPalette.LogWarn
+                            LogLevel.API -> VortexPalette.LogApi
+                            LogLevel.BUILD -> VortexPalette.LogBuild
+                            LogLevel.OK -> VortexPalette.LogOk
+                            LogLevel.ERR -> VortexPalette.LogErr
+                            else -> VortexPalette.LogInfo
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onNotify(it.message) }
+                                .padding(vertical = 4.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = it.timestamp,
+                                color = VortexPalette.TextMuted,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(top = 1.dp)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = levelColor.copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = it.level.name,
+                                    color = levelColor,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                            Text(
+                                text = it.message,
+                                color = VortexPalette.TextPrimary,
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
