@@ -117,18 +117,13 @@ jobs:
         run: |
           TAG="v1.0.${{ github.run_number }}"
           SHA256=$(awk '{print $1}' VortexStudio.apk.sha256)
-          NOTES="Automated signed build #${{ github.run_number }} for com.vortexstudio.ai (VortexStudio.apk). SHA-256: $SHA256"
-          for ATTEMPT in 1 2 3; do
-            if gh release view "$TAG" >/dev/null 2>&1; then
-              gh release upload "$TAG" VortexStudio.apk VortexStudio.apk.sha256 --clobber && break
-            else
-              gh release create "$TAG" VortexStudio.apk VortexStudio.apk.sha256 \
-                --title "Vortex Studio $TAG" \
-                --notes "$NOTES" \
-                --target "${{ github.sha }}" \
-                --latest && break
-            fi
-            echo "Release publish attempt $ATTEMPT failed; retrying in 5s..."
-            sleep 5
-          done
-          gh release view "$TAG" --json tagName,assets --jq '{tagName, assets: [.assets[].name]}'
+          NOTES="Automated signed build #${{ github.run_number }} for com.vortexstudio.ai\n\n- Persistent keystore enabled for seamless in-place updates\n- SHA-256: \`${SHA256}\`\n- Commit: ${{ github.sha }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" VortexStudio.apk VortexStudio.apk.sha256 --clobber
+            gh release edit "$TAG" --title "Vortex Studio ${TAG}" --notes "$NOTES" --latest
+          else
+            gh release create "$TAG" VortexStudio.apk VortexStudio.apk.sha256 \
+              --title "Vortex Studio ${TAG}" \
+              --notes "$NOTES" \
+              --latest
+          fi
