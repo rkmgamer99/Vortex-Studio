@@ -16,6 +16,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
+import kotlin.math.min
 import kotlin.math.sin
 
 enum class SfxType {
@@ -121,7 +122,6 @@ class SoundEffectsManager(
                     soundIds[type] = id
                 }
             } catch (_: Throwable) {
-                // ToneGenerator fallback remains available
             }
         }
     }
@@ -136,98 +136,111 @@ class SoundEffectsManager(
                 val stream = pool.play(sampleId, 0.9f, 0.9f, 1, 0, 1f)
                 if (stream != 0) return
             } catch (_: Throwable) {
-                // Fall back to ToneGenerator below
             }
         }
 
-        playFallbackTone(type)
+        playToneFallback(type)
     }
 
-    fun playTestSound() {
+    private fun playToneFallback(type: SfxType) {
         scope.launch {
-            play(SfxType.BUILD_SUCCESS, force = true)
-            delay(280L)
-            play(SfxType.BUTTON_TAP, force = true)
-        }
-    }
-
-    private fun playFallbackTone(type: SfxType) {
-        val tg = toneGenerator ?: return
-        try {
-            when (type) {
-                SfxType.APP_LAUNCH -> tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 160)
-                SfxType.BUTTON_TAP -> tg.startTone(ToneGenerator.TONE_PROP_BEEP, 35)
-                SfxType.TAB_SWITCH -> tg.startTone(ToneGenerator.TONE_SUP_PIP, 45)
-                SfxType.BUILD_START -> tg.startTone(ToneGenerator.TONE_PROP_ACK, 130)
-                SfxType.WARNING_ERROR -> tg.startTone(ToneGenerator.TONE_PROP_NACK, 200)
-                SfxType.BUILD_SUCCESS -> tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 220)
+            val tg = toneGenerator ?: return@launch
+            try {
+                when (type) {
+                    SfxType.APP_LAUNCH -> {
+                        tg.startTone(ToneGenerator.TONE_PROP_BEEP, 70)
+                        delay(90L)
+                        tg.startTone(ToneGenerator.TONE_PROP_ACK, 120)
+                    }
+                    SfxType.BUTTON_TAP -> {
+                        tg.startTone(ToneGenerator.TONE_PROP_BEEP, 28)
+                    }
+                    SfxType.TAB_SWITCH -> {
+                        tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 42)
+                    }
+                    SfxType.BUILD_START -> {
+                        tg.startTone(ToneGenerator.TONE_PROP_ACK, 90)
+                        delay(110L)
+                        tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 90)
+                    }
+                    SfxType.WARNING_ERROR -> {
+                        tg.startTone(ToneGenerator.TONE_PROP_NACK, 170)
+                    }
+                    SfxType.BUILD_SUCCESS -> {
+                        tg.startTone(ToneGenerator.TONE_PROP_BEEP, 70)
+                        delay(85L)
+                        tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 75)
+                        delay(90L)
+                        tg.startTone(ToneGenerator.TONE_PROP_ACK, 150)
+                    }
+                }
+            } catch (_: Throwable) {
             }
-        } catch (_: Throwable) {
-            // Ignore audio hardware failures cleanly
         }
     }
 
     fun release() {
-        scope.cancel()
         try {
             soundPool?.release()
         } catch (_: Throwable) {
         }
+        soundPool = null
         try {
             toneGenerator?.release()
         } catch (_: Throwable) {
         }
-        soundPool = null
         toneGenerator = null
+        scope.cancel()
     }
 
     private data class ToneNote(
         val startFreqHz: Double,
         val durationSec: Double,
-        val volume: Double,
+        val amplitude: Double,
         val endFreqHz: Double = startFreqHz
     )
 
     private fun synthesizeWav(notes: List<ToneNote>, sampleRate: Int): ByteArray {
-        val pcm = ByteArrayOutputStream()
+        val pcmStream = ByteArrayOutputStream()
         var phase = 0.0
 
-        notes.forEach { note ->
-            val totalSamples = (note.durationSec * sampleRate).toInt().coerceAtLeast(1)
-            val attackSamples = (totalSamples * 0.08).toInt().coerceAtLeast(1)
-            val releaseSamples = (totalSamples * 0.30).toInt().coerceAtLeast(1)
+        for (note in notes) {
+            val numSamples = (note.durationSec * sampleRate).toInt().coerceAtLeast(1)
+            val attackSamples = min(numSamples / 5, (sampleRate * 0.008).toInt()).coerceAtLeast(1)
+            val releaseSamples = min(numSamples / 2, (sampleRate * 0.035).toInt()).coerceAtLeast(1)
 
-            for (i in 0 until totalSamples) {
-                val progress = i.toDouble() / totalSamples
+            for (i in 0 until numSamples) {
+                val progress = i.toDouble() / numSamples.toDouble()
                 val freq = note.startFreqHz + (note.endFreqHz - note.startFreqHz) * progress
-                val sample = if (freq <= 1.0 || note.volume <= 0.0) {
+                val env = when {
+                    i < attackSamples -> i.toDouble() / attackSamples.toDouble()
+                    i >= numSamples - releaseSamples -> ((numSamples - i).toDouble() / releaseSamples.toDouble()).coerceAtLeast(0.0)
+                    else -> 1.0
+                }
+                val sampleDouble = if (freq <= 1.0 || note.amplitude <= 0.0) {
                     0.0
                 } else {
-                    val env = when {
-                        i < attackSamples -> i.toDouble() / attackSamples
-                        i > totalSamples - releaseSamples ->
-                            ((totalSamples - i).toDouble() / releaseSamples).coerceAtLeast(0.0)
-                        else -> 1.0
-                    }
-                    phase += (2.0 * PI * freq) / sampleRate
                     val fundamental = sin(phase)
-                    val harmonic = sin(phase * 2.0) * 0.18
-                    (fundamental + harmonic) * note.volume * env
+                    val harmonic = 0.2 * sin(phase * 2.0)
+                    phase += (2.0 * PI * freq) / sampleRate
+                    (fundamental + harmonic) * note.amplitude * env
                 }
-
-                val intSample = (sample.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt()
-                pcm.write(intSample and 0xFF)
-                pcm.write((intSample shr 8) and 0xFF)
+                val sampleShort = (sampleDouble * Short.MAX_VALUE)
+                    .toInt()
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                    .toShort()
+                pcmStream.write(sampleShort.toInt() and 0xFF)
+                pcmStream.write((sampleShort.toInt() shr 8) and 0xFF)
             }
         }
 
-        val pcmBytes = pcm.toByteArray()
+        val pcmBytes = pcmStream.toByteArray()
         val totalDataLen = pcmBytes.size + 36
         val byteRate = sampleRate * 2
-        val out = ByteArrayOutputStream(pcmBytes.size + 44)
+        val out = ByteArrayOutputStream(44 + pcmBytes.size)
 
-        fun writeAscii(text: String) {
-            out.write(text.toByteArray(Charsets.US_ASCII))
+        fun writeAscii(s: String) {
+            s.forEach { out.write(it.code) }
         }
 
         fun writeIntLE(v: Int) {
@@ -256,6 +269,7 @@ class SoundEffectsManager(
         writeAscii("data")
         writeIntLE(pcmBytes.size)
         out.write(pcmBytes)
+
         return out.toByteArray()
     }
 }
