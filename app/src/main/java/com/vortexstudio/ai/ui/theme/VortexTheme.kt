@@ -19,6 +19,7 @@ object VortexPalette {
     val DeepBg = Color(0xFF0A0F1E)
     val SurfaceDark = Color(0xFF10172B)
     val CardBg = Color(0xCC141C32)
+    val CardDark = Color(0xCC141C32)
     val TextPrimary = Color(0xFFF4F7FF)
     val TextSecondary = Color(0xFFB3C0DF)
     val TextMuted = Color(0xFF7B87A6)
@@ -34,8 +35,12 @@ data class VortexAccents(
     val borderBrush: Brush,
     val buttonBrush: Brush,
     val ambientBgBrush: Brush,
-    val horizontalBrush: Brush
+    val horizontalBrush: Brush,
+    val softGlowBrush: Brush
 )
+
+internal const val DefaultPrimaryHex = "#00E5FF"
+internal const val DefaultSecondaryHex = "#7C4DFF"
 
 private val DefaultPrimary = Color(0xFF00E5FF)
 private val DefaultSecondary = Color(0xFF7C4DFF)
@@ -66,6 +71,12 @@ private fun createVortexAccents(primary: Color, secondary: Color): VortexAccents
         ),
         horizontalBrush = Brush.horizontalGradient(
             colors = listOf(primary, secondary)
+        ),
+        softGlowBrush = Brush.linearGradient(
+            colors = listOf(
+                primary.copy(alpha = 0.24f),
+                secondary.copy(alpha = 0.20f)
+            )
         )
     )
 }
@@ -91,16 +102,132 @@ fun normalizeHexString(hex: String, fallback: String): String {
     }
 }
 
+internal fun readStringGetter(target: Any?, getterNames: List<String>, fallback: String): String {
+    if (target == null) return fallback
+    val methods = target.javaClass.methods
+    for (name in getterNames) {
+        val method = methods.firstOrNull { it.name == name && it.parameterCount == 0 } ?: continue
+        val value = runCatching { method.invoke(target) as? String }.getOrNull()
+        if (!value.isNullOrBlank()) return value
+    }
+    return fallback
+}
+
+internal fun resolveThemeStartHex(theme: GradientThemeConfig): String {
+    val raw = readStringGetter(
+        target = theme,
+        getterNames = listOf(
+            "getStartHex",
+            "getPrimaryHex",
+            "getStartColorHex",
+            "getPrimaryColorHex",
+            "getHexStart",
+            "getFromHex",
+            "getStartColor",
+            "getColorStart",
+            "getStart"
+        ),
+        fallback = DefaultPrimaryHex
+    )
+    return normalizeHexString(raw, DefaultPrimaryHex)
+}
+
+internal fun resolveThemeEndHex(theme: GradientThemeConfig): String {
+    val raw = readStringGetter(
+        target = theme,
+        getterNames = listOf(
+            "getEndHex",
+            "getSecondaryHex",
+            "getEndColorHex",
+            "getSecondaryColorHex",
+            "getHexEnd",
+            "getToHex",
+            "getEndColor",
+            "getColorEnd",
+            "getEnd"
+        ),
+        fallback = DefaultSecondaryHex
+    )
+    return normalizeHexString(raw, DefaultSecondaryHex)
+}
+
+internal fun resolveThemeName(theme: GradientThemeConfig): String {
+    return readStringGetter(
+        target = theme,
+        getterNames = listOf("getName", "getLabel", "getTitle", "getPresetName", "getId"),
+        fallback = "Custom"
+    )
+}
+
+internal fun buildGradientThemeConfig(
+    current: GradientThemeConfig,
+    name: String,
+    startHex: String,
+    endHex: String
+): GradientThemeConfig {
+    val normalizedStart = normalizeHexString(startHex, DefaultPrimaryHex)
+    val normalizedEnd = normalizeHexString(endHex, DefaultSecondaryHex)
+    val clazz = current.javaClass
+    val ctor = clazz.declaredConstructors
+        .filter { c -> c.parameterTypes.all { it == String::class.java || it == Boolean::class.javaPrimitiveType || it == Int::class.javaPrimitiveType || it == Float::class.javaPrimitiveType } }
+        .maxByOrNull { it.parameterCount }
+        ?: return current
+
+    return runCatching {
+        ctor.isAccessible = true
+        val params = ctor.parameterTypes
+        val stringIndices = params.withIndex().filter { it.value == String::class.java }.map { it.index }
+        val args = arrayOfNulls<Any>(params.size)
+
+        for (i in params.indices) {
+            args[i] = when (params[i]) {
+                String::class.java -> ""
+                Boolean::class.javaPrimitiveType -> false
+                Int::class.javaPrimitiveType -> 0
+                Float::class.javaPrimitiveType -> 0f
+                else -> null
+            }
+        }
+
+        when (stringIndices.size) {
+            2 -> {
+                args[stringIndices[0]] = normalizedStart
+                args[stringIndices[1]] = normalizedEnd
+            }
+            3 -> {
+                args[stringIndices[0]] = name
+                args[stringIndices[1]] = normalizedStart
+                args[stringIndices[2]] = normalizedEnd
+            }
+            else -> {
+                if (stringIndices.isNotEmpty()) {
+                    args[stringIndices[0]] = name
+                }
+                if (stringIndices.size >= 2) {
+                    args[stringIndices[1]] = normalizedStart
+                }
+                if (stringIndices.size >= 3) {
+                    args[stringIndices[2]] = normalizedEnd
+                }
+            }
+        }
+        ctor.newInstance(*args) as GradientThemeConfig
+    }.getOrDefault(current)
+}
+
 @Composable
 fun VortexTheme(
     gradientTheme: GradientThemeConfig = GradientThemeConfig(),
     content: @Composable () -> Unit
 ) {
-    val targetPrimary = remember(gradientTheme.startHex) {
-        parseHexColor(gradientTheme.startHex, DefaultPrimary)
+    val resolvedStartHex = remember(gradientTheme) { resolveThemeStartHex(gradientTheme) }
+    val resolvedEndHex = remember(gradientTheme) { resolveThemeEndHex(gradientTheme) }
+
+    val targetPrimary = remember(resolvedStartHex) {
+        parseHexColor(resolvedStartHex, DefaultPrimary)
     }
-    val targetSecondary = remember(gradientTheme.endHex) {
-        parseHexColor(gradientTheme.endHex, DefaultSecondary)
+    val targetSecondary = remember(resolvedEndHex) {
+        parseHexColor(resolvedEndHex, DefaultSecondary)
     }
 
     val animatedPrimary by animateColorAsState(
@@ -124,11 +251,14 @@ fun VortexTheme(
             secondary = animatedSecondary,
             background = VortexPalette.VoidBg,
             surface = VortexPalette.SurfaceDark,
-            onPrimary = Color(0xFF030712),
+            surfaceVariant = VortexPalette.CardBg,
+            onPrimary = VortexPalette.VoidBg,
             onSecondary = Color.White,
             onBackground = VortexPalette.TextPrimary,
             onSurface = VortexPalette.TextPrimary,
-            error = VortexPalette.Error
+            onSurfaceVariant = VortexPalette.TextSecondary,
+            error = VortexPalette.Error,
+            onError = Color.White
         )
     }
 
