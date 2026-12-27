@@ -1,9 +1,11 @@
 package com.vortexstudio.ai.model
 
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.graphics.Color
-import java.io.File
 import java.util.UUID
+
+const val AI: String = "AI"
+const val BUILD: String = "Build"
+const val SYSTEM: String = "System"
 
 enum class VortexTab(val label: String) {
     BUILD("Build"),
@@ -116,252 +118,245 @@ enum class ScriptRuntime(val label: String, val fileExt: String) {
     JAVASCRIPT("JavaScript", "js")
 }
 
-enum class JavaRuntime(
-    val version: String,
-    val label: String,
-    val gradleVersion: String,
-    val rangeLabel: String,
-    val minecraftVersions: List<String>
-) {
-    JAVA_17(
-        version = "17",
-        label = "Java 17",
-        gradleVersion = "8.8",
-        rangeLabel = "1.16.5 – 1.20.4",
-        minecraftVersions = listOf(
-            "1.20.4",
-            "1.20.1",
-            "1.19.4",
-            "1.18.2",
-            "1.17.1",
-            "1.16.5"
-        )
-    ),
-    JAVA_21(
-        version = "21",
-        label = "Java 21",
-        gradleVersion = "8.10.2",
-        rangeLabel = "1.20.5 – 1.21.11",
-        minecraftVersions = listOf(
-            "1.21.11",
-            "1.21.10",
-            "1.21.9",
-            "1.21.8",
-            "1.21.7",
-            "1.21.6",
-            "1.21.5",
-            "1.21.4",
-            "1.21.3",
-            "1.21.2",
-            "1.21.1",
-            "1.21",
-            "1.20.6",
-            "1.20.5"
-        )
-    ),
-    JAVA_25(
-        version = "25",
-        label = "Java 25",
-        gradleVersion = "8.11.1",
-        rangeLabel = "26.1 – 26.3",
-        minecraftVersions = listOf(
-            "26.3",
-            "26.2",
-            "26.1.2",
-            "26.1"
-        )
-    );
-
-    companion object {
-        fun fromVersion(version: String?): JavaRuntime {
-            return entries.firstOrNull { it.version == version || it.name.equals(version, ignoreCase = true) } ?: JAVA_21
-        }
-    }
+enum class JavaRuntime(val versionNumber: String, val label: String) {
+    JAVA_17("17", "Java 17 (LTS)"),
+    JAVA_21("21", "Java 21 (LTS)"),
+    JAVA_25("25", "Java 25 (EA/LTS)")
 }
 
-enum class GodotGamePreset(val label: String, val description: String) {
-    FPS_ARENA("FPS Arena", "First-person combat arena with offline AI bots, raycast weapon system, hit markers, dynamic crosshairs, and respawn logic"),
-    THIRD_PERSON_ADVENTURE("3D Action RPG", "Third-person over-the-shoulder adventure with procedural terrain, lock-on camera, combat roll, and combo attacks"),
-    RACING_DRIFT("3D Racer", "Arcade vehicle drift simulation with suspension physics, tire skid particles, boost trails, and checkpoint timers"),
-    SURVIVAL_SANDBOX("Voxel Sandbox", "Voxel survival sandbox with chunk generation, block destruction/placement, day/night lighting, and inventory grid"),
-    PLATFORMER_3D("3D Platformer", "Precision 3D platformer with double jump, wall slide, ledge climb, moving hazard platforms, and collectible coins"),
-    ENDLESS_RUNNER("3D Cyber Runner", "High-speed endless cyber runner with lane switching, sliding, dynamic speed scaling, and obstacle spawning")
+enum class GodotGraphicsTier(val label: String) {
+    COMPATIBILITY("Compatibility (OpenGL / Mobile)"),
+    MOBILE("Mobile (Vulkan)"),
+    FORWARD_PLUS("Forward+ (Desktop / High-End)")
 }
 
-enum class GodotGraphicsTier(val label: String, val renderer: String) {
-    MOBILE_OPTIMIZED("Mobile Fast", "gl_compatibility"),
-    HIGH_FIDELITY("Mobile Ultra", "mobile")
+enum class GodotGamePreset(val label: String) {
+    THREE_D_ACTION("3D Action / Exploration"),
+    TWO_D_PLATFORMER("2D Platformer / Pixel"),
+    TOP_DOWN_RPG("Top-Down RPG / Arena"),
+    SURVIVAL_CRAFT("Voxel Survival Craft")
 }
 
-enum class GodotRealismPreset(val label: String, val description: String) {
-    STYLIZED_NEON("Cyberpunk Neon", "High-contrast neon emissive shaders, bloom, scanlines, and glow materials"),
-    MINIMAL_LOWPOLY("Minimal Flat", "Clean faceted low-poly meshes, flat shading, soft ambient occlusion, and vibrant colors"),
-    ENHANCED_REALISM("Physically Based", "PBR materials with roughness/metallic maps, directional shadow cascades, and environment skybox")
+enum class GodotRealismPreset(val label: String) {
+    STYLIZED_LOW_POLY("Stylized Low Poly"),
+    CELL_SHADED("Cel-Shaded / Anime"),
+    HIGH_REALISM("High Realism PBR"),
+    RETRO_PIXEL("Retro Pixel 3D")
 }
 
-data class ToolchainConfig(
-    val javaVersion: String,
-    val bytecodeTarget: String,
-    val gradleVersion: String
+enum class BuildStatus {
+    IDLE,
+    BUILDING,
+    PUSHING,
+    WORKFLOW_WAITING,
+    WORKFLOW_RUNNING,
+    SUCCESS,
+    FAILED
+}
+
+enum class LogLevel {
+    INFO,
+    WARNING,
+    ERROR,
+    SUCCESS
+}
+
+enum class LogFilter(val label: String) {
+    ALL("All"),
+    AI("AI"),
+    BUILD("Build"),
+    SYSTEM("System"),
+    ERROR("Errors")
+}
+
+enum class TimeoutMode(val label: String, val seconds: Long) {
+    STANDARD("Standard (10m)", 600L),
+    EXTENDED("Extended (20m)", 1200L),
+    MAXIMUM("Maximum (30m)", 1800L)
+}
+
+@Immutable
+data class LogEntry(
+    val id: Long = 0L,
+    val timestamp: String = "",
+    val message: String = "",
+    val level: LogLevel = LogLevel.INFO,
+    val projectId: String? = null,
+    val tag: String = "System"
 )
 
-object MinecraftJavaMapper {
-    fun findRuntimeForMinecraftVersion(mcVer: String): JavaRuntime {
-        return JavaRuntime.entries.firstOrNull { it.minecraftVersions.contains(mcVer) } ?: JavaRuntime.JAVA_21
-    }
+@Immutable
+data class GradientThemeConfig(
+    val primaryHex: String = "#00D2FF",
+    val secondaryHex: String = "#7928CA",
+    val name: String = "Cyber Vortex"
+)
 
-    fun resolveToolchain(
-        minecraftVersion: String,
-        javaRuntime: JavaRuntime,
-        universalMode: Boolean
-    ): ToolchainConfig {
-        if (universalMode) {
-            return ToolchainConfig(
-                javaVersion = "17",
-                bytecodeTarget = "17",
-                gradleVersion = "8.8"
-            )
-        }
-        val effectiveRuntime = if (javaRuntime.minecraftVersions.contains(minecraftVersion)) {
-            javaRuntime
-        } else {
-            findRuntimeForMinecraftVersion(minecraftVersion)
-        }
-        return ToolchainConfig(
-            javaVersion = effectiveRuntime.version,
-            bytecodeTarget = effectiveRuntime.version,
-            gradleVersion = effectiveRuntime.gradleVersion
-        )
-    }
-
-    val allMinecraftVersions: List<String> = JavaRuntime.entries.flatMap { it.minecraftVersions }
-}
+@Immutable
+data class CredentialTestResult(
+    val ok: Boolean,
+    val message: String,
+    val latencyMs: Long = 0L,
+    val timestamp: Long = System.currentTimeMillis()
+)
 
 @Immutable
 data class WorkspaceBuildConfig(
     val pluginPlatform: PluginPlatform = PluginPlatform.PAPER,
     val modLoader: ModLoader = ModLoader.FABRIC,
     val scriptRuntime: ScriptRuntime = ScriptRuntime.PYTHON,
-    val minecraftVersion: String = "1.21.4",
     val selectedJavaRuntime: JavaRuntime = JavaRuntime.JAVA_21,
-    val universalMode: Boolean = false,
-    val godotGamePreset: GodotGamePreset = GodotGamePreset.FPS_ARENA,
-    val godotGraphicsTier: GodotGraphicsTier = GodotGraphicsTier.MOBILE_OPTIMIZED,
-    val godotRealismPreset: GodotRealismPreset = GodotRealismPreset.STYLIZED_NEON
+    val minecraftVersion: String = "1.21.1",
+    val universalMode: Boolean = true,
+    val godotGraphicsTier: GodotGraphicsTier = GodotGraphicsTier.COMPATIBILITY,
+    val godotGamePreset: GodotGamePreset = GodotGamePreset.THREE_D_ACTION,
+    val godotRealismPreset: GodotRealismPreset = GodotRealismPreset.STYLIZED_LOW_POLY
 )
 
-enum class TimeoutMode(val label: String, val seconds: Long) {
-    STANDARD("Standard (10m)", 600L),
-    LAUNCHER("Extended (30m)", 1800L)
-}
-
-enum class LogLevel {
-    INFO,
-    SUCCESS,
-    WARNING,
-    ERROR
-}
-
-enum class LogFilter(val label: String) {
-    ALL("All"),
-    INFO("Info"),
-    WARNING("Warn"),
-    ERROR("Errors")
-}
-
-data class LogEntry(
-    val id: Long,
-    val timestamp: String,
-    val level: LogLevel,
-    val message: String,
-    val details: String? = null,
-    val projectId: String? = null
-)
-
-data class CredentialTestResult(
-    val isSuccess: Boolean,
-    val message: String,
-    val latencyMs: Long = 0L
-)
-
-enum class BuildStatus {
-    IDLE,
-    GENERATING_CODE,
-    COMMITTING_GITHUB,
-    QUEUED_IN_ACTIONS,
-    ACTIONS_RUNNING,
-    ACTIONS_SUCCESS,
-    ACTIONS_FAILED,
-    AUTO_FIXING
-}
-
+@Immutable
 data class VortexProject(
     val id: String = UUID.randomUUID().toString(),
-    val repoName: String,
-    val prompt: String,
-    val mode: BuildMode,
-    val workspaceConfig: WorkspaceBuildConfig = WorkspaceBuildConfig(),
-    val createdAt: Long = System.currentTimeMillis(),
-    val lastBuiltAt: Long = System.currentTimeMillis(),
+    val name: String = "",
+    val mode: BuildMode = BuildMode.ANDROID_APP,
+    val prompt: String = "",
     val status: BuildStatus = BuildStatus.IDLE,
-    val latestWorkflowRunId: Long? = null,
-    val latestWorkflowRunUrl: String? = null,
-    val latestCommitSha: String? = null,
-    val latestApkUrl: String? = null,
-    val failureReason: String? = null,
-    val autoFixAttempt: Int = 0
+    val workspaceConfig: WorkspaceBuildConfig = WorkspaceBuildConfig(),
+    val repoFullName: String = "",
+    val releaseTag: String = "",
+    val apkCachedPath: String? = null,
+    val completedFilePath: String? = null,
+    val htmlUrl: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val lastError: String? = null
 )
 
+@Immutable
 data class ApkDownloadState(
     val isDownloading: Boolean = false,
-    val isCompleted: Boolean = false,
-    val progressPercent: Float = 0f,
-    val statusText: String = "",
-    val downloadedApkFile: File? = null,
-    val errorMessage: String? = null,
-    val activeRepoName: String? = null
+    val projectId: String? = null,
+    val fileName: String = "",
+    val bytesDownloaded: Long = 0L,
+    val totalBytes: Long = 0L,
+    val attempt: Int = 1,
+    val maxAttempts: Int = 4,
+    val isResuming: Boolean = false,
+    val completedFilePath: String? = null,
+    val statusMessage: String = "",
+    val error: String? = null
+) {
+    val progress: Float
+        get() = if (totalBytes > 0L) (bytesDownloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+}
+
+@Immutable
+data class ModelSpec(
+    val id: String,
+    val name: String,
+    val provider: String,
+    val description: String = "",
+    val contextWindow: String = "128k",
+    val isDefault: Boolean = false
 )
 
-data class GradientThemeConfig(
-    val name: String = "Vortex Cyan",
-    val primaryHex: Long = 0xFF00E5FF,
-    val secondaryHex: Long = 0xFF7C4DFF
-) {
-    val primaryColor: Color get() = Color(primaryHex)
-    val secondaryColor: Color get() = Color(secondaryHex)
+data class ToolchainSpec(
+    val javaVersion: String,
+    val bytecodeTarget: String,
+    val gradleVersion: String
+)
+
+object MinecraftJavaMapper {
+    fun resolveToolchain(
+        minecraftVersion: String,
+        javaRuntime: JavaRuntime,
+        universalMode: Boolean
+    ): ToolchainSpec {
+        val jv = when (javaRuntime) {
+            JavaRuntime.JAVA_17 -> "17"
+            JavaRuntime.JAVA_21 -> "21"
+            JavaRuntime.JAVA_25 -> "25"
+        }
+        val target = if (universalMode) "17" else jv
+        val gv = if (jv == "25") "8.12" else "8.9"
+        return ToolchainSpec(javaVersion = jv, bytecodeTarget = target, gradleVersion = gv)
+    }
 }
 
 object VortexDefaults {
+    const val DEFAULT_MODEL = "anthropic/claude-3.7-sonnet"
     const val STANDARD_TIMEOUT_SECONDS = 600L
     const val LAUNCHER_TIMEOUT_SECONDS = 1800L
-    const val DEFAULT_MODEL = "anthropic/claude-3.5-sonnet"
 
-    val availableModels = listOf(
-        "anthropic/claude-3.5-sonnet",
+    val availableModels: List<String> = listOf(
+        "anthropic/claude-3.7-sonnet",
         "google/gemini-2.5-pro",
-        "google/gemini-2.5-flash",
+        "deepseek/deepseek-chat",
         "openai/gpt-4o",
-        "deepseek/deepseek-chat"
+        "qwen/qwen-2.5-coder-32b-instruct"
     )
 
     fun sanitizeModel(model: String?): String {
-        if (model.isNullOrBlank()) return DEFAULT_MODEL
-        return if (availableModels.contains(model)) model else DEFAULT_MODEL
+        val candidate = model?.trim().orEmpty()
+        return if (candidate in availableModels) candidate else DEFAULT_MODEL
     }
 
     fun sanitizeModelOrder(order: List<String>): List<String> {
-        val valid = order.filter { availableModels.contains(it) }.distinct()
-        val missing = availableModels.filter { !valid.contains(it) }
+        val valid = order.filter { it in availableModels }.distinct()
+        val missing = availableModels.filter { it !in valid }
         return valid + missing
     }
 
-    fun buildFallbackOrder(startingModel: String, priorityOrder: List<String>): List<String> {
-        val cleanStart = sanitizeModel(startingModel)
-        val validPriority = sanitizeModelOrder(priorityOrder)
-        return listOf(cleanStart) + validPriority.filter { it != cleanStart }
+    fun resolveOpenRouterApiModelId(logicalModel: String): String {
+        return logicalModel
     }
 
-    fun resolveOpenRouterApiModelId(model: String): String {
-        return model
+    fun getModelSpec(modelId: String): ModelSpec {
+        return when {
+            modelId.contains("sonnet", ignoreCase = true) -> ModelSpec(
+                id = modelId,
+                name = "Claude 3.7 Sonnet",
+                provider = "Anthropic",
+                description = "Hybrid reasoning & ultra-precise code synthesis",
+                contextWindow = "200k",
+                isDefault = true
+            )
+            modelId.contains("gemini", ignoreCase = true) -> ModelSpec(
+                id = modelId,
+                name = "Gemini 2.5 Pro",
+                provider = "Google",
+                description = "Massive context window & complex system architecture",
+                contextWindow = "1M"
+            )
+            modelId.contains("deepseek", ignoreCase = true) -> ModelSpec(
+                id = modelId,
+                name = "DeepSeek V3",
+                provider = "DeepSeek",
+                description = "High efficiency, state-of-the-art open weights coding",
+                contextWindow = "64k"
+            )
+            modelId.contains("gpt-4o", ignoreCase = true) -> ModelSpec(
+                id = modelId,
+                name = "GPT-4o",
+                provider = "OpenAI",
+                description = "Omni flagship model for fast creative generation",
+                contextWindow = "128k"
+            )
+            modelId.contains("qwen", ignoreCase = true) -> ModelSpec(
+                id = modelId,
+                name = "Qwen 2.5 Coder 32B",
+                provider = "Alibaba",
+                description = "Specialized coding LLM with deep syntax awareness",
+                contextWindow = "32k"
+            )
+            else -> ModelSpec(
+                id = modelId,
+                name = modelId.substringAfterLast("/"),
+                provider = modelId.substringBefore("/", "AI"),
+                description = "Cloud AI Model",
+                contextWindow = "128k"
+            )
+        }
     }
 }
+
+fun getModelSpec(modelId: String): ModelSpec = VortexDefaults.getModelSpec(modelId)
