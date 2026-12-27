@@ -8,7 +8,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import com.vortexstudio.ai.audio.SfxType
 import com.vortexstudio.ai.state.VortexViewModel
 import com.vortexstudio.ai.ui.VortexApp
 
@@ -24,6 +23,8 @@ class MainActivity : ComponentActivity() {
         )
 
         val app = application as VortexApplication
+        app.soundEffects.attachView(window.decorView)
+
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -36,14 +37,13 @@ class MainActivity : ComponentActivity() {
         }
         viewModel = ViewModelProvider(this, factory)[VortexViewModel::class.java]
 
-        if (savedInstanceState == null) {
-            window.decorView.postDelayed({
-                app.soundEffects.play(SfxType.APP_LAUNCH)
-            }, 220L)
-        }
-
         setContent {
             VortexApp(viewModel = viewModel)
         }
+    }
+
+    override fun onDestroy() {
+        (application as? VortexApplication)?.soundEffects?.detachView()
+        super.onDestroy()
     }
 }
