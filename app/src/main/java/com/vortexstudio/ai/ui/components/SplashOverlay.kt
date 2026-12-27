@@ -88,8 +88,7 @@ fun SplashOverlay(onFinished: () -> Unit) {
                     VortexLogo(size = 90.dp, animate = true)
                 }
 
-                Spacer(Modifier.height(24.dp)) {
-                }
+                Spacer(Modifier.height(24.dp))
 
                 Text(
                     text = "VORTEX STUDIO",
@@ -111,23 +110,23 @@ fun SplashOverlay(onFinished: () -> Unit) {
                     modifier = Modifier.graphicsLayer { alpha = logoAlpha.value }
                 )
 
-                Spacer(Modifier.height(30.dp))
+                Spacer(Modifier.height(26.dp))
 
                 Box(
                     modifier = Modifier
-                        .width(190.dp)
-                        .height(3.5.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0x2EFFFFFF))
+                        .width(160.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.12f))
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                transformOrigin = TransformOrigin(0f, 0.5f)
                                 scaleX = shimmerBar.value
+                                transformOrigin = TransformOrigin(0f, 0.5f)
                             }
-                            .background(accents.gradientBrush)
+                            .background(accents.primary)
                     )
                 }
             }
