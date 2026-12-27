@@ -161,11 +161,18 @@ data class ApkDownloadState(
     val statusMessage: String = "",
     val completedFilePath: String? = null,
     val errorMessage: String? = null,
-    val isResuming: Boolean = false
+    val isResuming: Boolean = false,
+    val shaHint: String = "",
+    val releaseTag: String = ""
 )
 
 object VortexDefaults {
-    val availableModels = listOf(
+    const val STANDARD_TIMEOUT_SECONDS: Long = 600L
+    const val LAUNCHER_TIMEOUT_SECONDS: Long = 1800L
+
+    val fallbackTriggerCodes: Set<Int> = setOf(408, 409, 429, 500, 502, 503, 504)
+
+    val availableModels: List<String> = listOf(
         "gemini-4-helium",
         "gemini-3.8-flash",
         "gemini-4-hydrogen",
@@ -177,55 +184,41 @@ object VortexDefaults {
         "gemini-2.0-flash"
     )
 
-    const val STANDARD_TIMEOUT_SECONDS = 600L
-    const val LAUNCHER_TIMEOUT_SECONDS = 1800L
-
-    val fallbackTriggerCodes = setOf(429, 503, 409)
-
-    fun sanitizeModel(model: String?): String {
-        return if (model != null && availableModels.contains(model)) {
-            model
-        } else {
-            availableModels.first()
-        }
-    }
-
-    fun buildFallbackOrder(selectedModel: String): List<String> {
-        val start = sanitizeModel(selectedModel)
-        return listOf(start) + availableModels.filterNot { it == start }
-    }
-
-    fun timeoutSecondsForMode(mode: BuildMode): Long {
-        return if (mode == BuildMode.MY_EDITION) LAUNCHER_TIMEOUT_SECONDS else STANDARD_TIMEOUT_SECONDS
-    }
-
-    val gradientPresets = listOf(
-        GradientPreset("Cyber Vortex", "#00D4FF", "#9D4EDD"),
-        GradientPreset("Neon Emerald", "#00F5A0", "#00D9F5"),
-        GradientPreset("Solar Flare", "#FF7A18", "#FF3CAC"),
-        GradientPreset("Plasma Pulse", "#FF4D94", "#5B6CFF"),
-        GradientPreset("Arctic Prism", "#38BDF8", "#6366F1"),
-        GradientPreset("Crimson Nova", "#FF4B5C", "#FFB830")
+    val gradientPresets: List<GradientPreset> = listOf(
+        GradientPreset("Cyber Cyan", "#00D4FF", "#9D4EDD"),
+        GradientPreset("Aurora Neon", "#00F5A0", "#00D9F5"),
+        GradientPreset("Solar Flare", "#FF8A00", "#FF2E93"),
+        GradientPreset("Emerald Pulse", "#10B981", "#3B82F6"),
+        GradientPreset("Royal Violet", "#A855F7", "#EC4899"),
+        GradientPreset("Arctic Steel", "#38BDF8", "#818CF8")
     )
 
-    fun parseHexColorOrDefault(hex: String, fallback: Long): Long {
-        val cleaned = hex.trim().removePrefix("#")
-        if (cleaned.length != 6) return fallback
-        return try {
-            (0xFF000000L or cleaned.toLong(16))
-        } catch (_: NumberFormatException) {
-            fallback
+    fun sanitizeModel(candidate: String?): String {
+        val trimmed = candidate?.trim().orEmpty()
+        return if (trimmed in availableModels) trimmed else availableModels.first()
+    }
+
+    fun buildFallbackOrder(startingModel: String): List<String> {
+        val start = sanitizeModel(startingModel)
+        val startIndex = availableModels.indexOf(start)
+        if (startIndex <= 0) return availableModels
+        return buildList(availableModels.size) {
+            addAll(availableModels.subList(startIndex, availableModels.size))
+            addAll(availableModels.subList(0, startIndex))
         }
     }
 
     fun isValidHex(hex: String): Boolean {
-        val cleaned = hex.trim().removePrefix("#")
-        if (cleaned.length != 6) return false
-        return cleaned.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+        val clean = hex.trim().removePrefix("#")
+        return clean.length == 6 && clean.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
     }
 
     fun normalizeHex(hex: String): String {
-        val cleaned = hex.trim().removePrefix("#").uppercase()
-        return "#$cleaned"
+        val clean = hex.trim().removePrefix("#").uppercase()
+        return if (clean.length == 6 && clean.all { it in '0'..'9' || it in 'A'..'F' }) {
+            "#$clean"
+        } else {
+            "#00D4FF"
+        }
     }
 }
