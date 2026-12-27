@@ -1,10 +1,5 @@
 package com.vortexstudio.ai.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,24 +24,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -58,6 +48,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,9 +56,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -84,7 +75,6 @@ import com.vortexstudio.ai.model.TimeoutMode
 import com.vortexstudio.ai.model.VortexDefaults
 import com.vortexstudio.ai.state.VortexUiState
 import com.vortexstudio.ai.ui.components.GlassCard
-import com.vortexstudio.ai.ui.components.VortexGradientButton
 import com.vortexstudio.ai.ui.theme.LocalVortexAccents
 import com.vortexstudio.ai.ui.theme.VortexPalette
 import com.vortexstudio.ai.ui.theme.parseHexColor
@@ -93,706 +83,837 @@ import com.vortexstudio.ai.ui.theme.parseHexColor
 @Composable
 fun SettingsScreen(
     state: VortexUiState,
-    onSaveCredentials: (String, String) -> Unit,
-    onTestGemini: (String) -> Unit,
-    onTestGitHub: (String) -> Unit,
+    onApplyGradientTheme: (String, String) -> Unit,
     onSelectActiveModel: (String) -> Unit,
-    onMoveModelUp: (String) -> Unit,
-    onMoveModelDown: (String) -> Unit,
+    onMoveModelOrder: (Int, Int) -> Unit,
     onResetModelOrder: () -> Unit,
     onToggleFallback: () -> Unit,
     onToggleAutoFix: () -> Unit,
+    onSelectTimeoutMode: (TimeoutMode) -> Unit,
+    onSaveCredentials: (String, String, String) -> Unit,
+    onTestGemini: (String) -> Unit,
+    onTestGitHub: (String) -> Unit,
     onToggleSfx: () -> Unit,
-    onTestSfx: () -> Unit,
-    onTestSfxType: (SfxType) -> Unit = { onTestSfx() },
-    onSelectTimeout: (TimeoutMode) -> Unit,
-    onUpdateGradient: (String, String) -> Unit,
+    onPreviewSfx: (SfxType) -> Unit,
+    onNotify: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val accents = LocalVortexAccents.current
     val clipboard = LocalClipboardManager.current
 
-    var geminiInput by remember(state.geminiApiKey) { mutableStateOf(state.geminiApiKey) }
-    var githubInput by remember(state.githubToken) { mutableStateOf(state.githubToken) }
+    var leftHexDraft by remember { mutableStateOf(state.gradientTheme.primaryHex) }
+    var rightHexDraft by remember { mutableStateOf(state.gradientTheme.secondaryHex) }
+
+    LaunchedEffect(state.gradientTheme.primaryHex, state.gradientTheme.secondaryHex) {
+        leftHexDraft = state.gradientTheme.primaryHex
+        rightHexDraft = state.gradientTheme.secondaryHex
+    }
+
+    val leftColor = remember(leftHexDraft) {
+        parseHexColor(leftHexDraft, Color(0xFF00D4FF))
+    }
+    val rightColor = remember(rightHexDraft) {
+        parseHexColor(rightHexDraft, Color(0xFF9D4EDD))
+    }
+    val previewBrush = remember(leftColor, rightColor) {
+        Brush.horizontalGradient(listOf(leftColor, rightColor))
+    }
+
+    var geminiKeyDraft by remember { mutableStateOf(state.geminiApiKey) }
+    var githubTokenDraft by remember { mutableStateOf(state.githubToken) }
+    var githubOwnerDraft by remember { mutableStateOf(state.githubOwner) }
     var showGeminiKey by remember { mutableStateOf(false) }
     var showGitHubToken by remember { mutableStateOf(false) }
 
-    // Editable Left/Right gradient hex inputs
-    var leftGlowHex by remember(state.gradientTheme.primaryHex) { mutableStateOf(state.gradientTheme.primaryHex) }
-    var rightGlowHex by remember(state.gradientTheme.secondaryHex) { mutableStateOf(state.gradientTheme.secondaryHex) }
+    LaunchedEffect(state.githubOwner) {
+        if (githubOwnerDraft.isBlank() && state.githubOwner.isNotBlank()) {
+            githubOwnerDraft = state.githubOwner
+        }
+    }
+
+    val orderedModels = remember(state.modelPriorityOrder) {
+        VortexDefaults.sanitizeModelOrder(state.modelPriorityOrder)
+    }
 
     LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // ========================================== //
-        // 1. DUAL LEFT/RIGHT GRADIENT ACCENT THEME CARD
-        // ========================================== //
-        item(key = "card_gradient_accent_theme") {
+        item(key = "gradient_theme_card") {
             GlassCard(highlighted = true) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.rounded.Palette, contentDescription = null, tint = accents.primary, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Gradient Accent Theme", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = VortexPalette.TextPrimary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = null,
+                            tint = accents.primary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Gradient Accent Theme",
+                            color = VortexPalette.TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.5.sp
+                        )
+                    }
+                    Text(
+                        text = "GLOBAL",
+                        color = accents.secondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
+
+                Spacer(Modifier.height(10.dp))
+
                 Text(
-                    "Configure dual Left & Right glow accents. Changes smoothly animate app-wide across buttons, cards, borders, navigation, and shimmer.",
-                    fontSize = 12.sp,
+                    text = "Gradient Preview (Left to Right)",
                     color = VortexPalette.TextSecondary,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium
                 )
-
-                // Live horizontal Left-to-Right gradient preview bar
-                val previewStart = parseHexColor(leftGlowHex, accents.primary)
-                val previewEnd = parseHexColor(rightGlowHex, accents.secondary)
-                val livePreviewBrush = remember(previewStart, previewEnd) {
-                    Brush.horizontalGradient(listOf(previewStart, previewEnd))
-                }
-
-                Column(
+                Spacer(Modifier.height(6.dp))
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(38.dp)
+                        .shadow(
+                            elevation = 10.dp,
+                            shape = RoundedCornerShape(12.dp),
+                            ambientColor = leftColor,
+                            spotColor = rightColor
+                        )
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF070B16))
-                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
-                        .padding(12.dp)
+                        .background(previewBrush)
+                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Gradient Preview (Left to Right)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = VortexPalette.TextSecondary)
-                        Text("$leftGlowHex ➔ $rightGlowHex", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = accents.primary)
+                        Text(
+                            text = if (VortexDefaults.isValidHex(leftHexDraft)) VortexDefaults.normalizeHex(leftHexDraft) else "INVALID",
+                            color = Color(0xFF050812),
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            text = "LIVE PREVIEW",
+                            color = Color(0xFF050812).copy(alpha = 0.85f),
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 10.sp,
+                            letterSpacing = 0.8.sp
+                        )
+                        Text(
+                            text = if (VortexDefaults.isValidHex(rightHexDraft)) VortexDefaults.normalizeHex(rightHexDraft) else "INVALID",
+                            color = Color(0xFF050812),
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 11.sp
+                        )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(livePreviewBrush)
-                            .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
-                    )
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
 
-                // Side-by-side: Left Glow & Right Glow Color Cards
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    ColorPickerCard(
+                    ColorEditorSubCard(
+                        title = "Left Glow",
+                        subtitle = "Start Color",
+                        hexValue = leftHexDraft,
+                        parsedColor = leftColor,
                         modifier = Modifier.weight(1f),
-                        title = "Left Glow (Start)",
-                        hexValue = leftGlowHex,
-                        onHexChange = { leftGlowHex = it },
-                        onSwatchSelect = { leftGlowHex = it },
+                        onHexChange = { leftHexDraft = it.uppercase().take(7) },
+                        onSelectSwatch = { leftHexDraft = it },
                         onCopy = {
-                            clipboard.setText(AnnotatedString(leftGlowHex))
+                            clipboard.setText(AnnotatedString(leftHexDraft))
+                            onNotify("Copied Left Glow: $leftHexDraft")
                         }
                     )
-                    ColorPickerCard(
+                    ColorEditorSubCard(
+                        title = "Right Glow",
+                        subtitle = "End Color",
+                        hexValue = rightHexDraft,
+                        parsedColor = rightColor,
                         modifier = Modifier.weight(1f),
-                        title = "Right Glow (End)",
-                        hexValue = rightGlowHex,
-                        onHexChange = { rightGlowHex = it },
-                        onSwatchSelect = { rightGlowHex = it },
+                        onHexChange = { rightHexDraft = it.uppercase().take(7) },
+                        onSelectSwatch = { rightHexDraft = it },
                         onCopy = {
-                            clipboard.setText(AnnotatedString(rightGlowHex))
+                            clipboard.setText(AnnotatedString(rightHexDraft))
+                            onNotify("Copied Right Glow: $rightHexDraft")
                         }
                     )
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
 
-                // Quick Preset Pills
-                Text("Quick Presets", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = VortexPalette.TextSecondary)
-                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Quick Presets",
+                    color = VortexPalette.TextSecondary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(Modifier.height(6.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     VortexDefaults.presetThemes.forEach { preset ->
-                        PresetPill(
+                        val isSelected = leftHexDraft.equals(preset.primaryHex, ignoreCase = true) &&
+                            rightHexDraft.equals(preset.secondaryHex, ignoreCase = true)
+                        PresetThemePill(
                             preset = preset,
-                            isSelected = leftGlowHex.equals(preset.primaryHex, ignoreCase = true) && rightGlowHex.equals(preset.secondaryHex, ignoreCase = true),
+                            selected = isSelected,
                             onClick = {
-                                leftGlowHex = preset.primaryHex
-                                rightGlowHex = preset.secondaryHex
+                                leftHexDraft = preset.primaryHex
+                                rightHexDraft = preset.secondaryHex
                             }
                         )
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
 
-                // Apply Gradient Theme Button
-                VortexGradientButton(
-                    text = "Apply Gradient Theme",
-                    icon = Icons.rounded.Palette,
-                    onClick = {
-                        onUpdateGradient(leftGlowHex, rightGlowHex)
+                val bothValid = VortexDefaults.isValidHex(leftHexDraft) && VortexDefaults.isValidHex(rightHexDraft)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .shadow(
+                            elevation = if (bothValid) 12.dp else 0.dp,
+                            shape = RoundedCornerShape(14.dp),
+                            ambientColor = leftColor,
+                            spotColor = rightColor
+                        )
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (bothValid) previewBrush else Brush.horizontalGradient(
+                                listOf(Color(0xFF283046), Color(0xFF21283B))
+                            )
+                        )
+                        .border(
+                            1.dp,
+                            Color.White.copy(alpha = if (bothValid) 0.30f else 0.08f),
+                            RoundedCornerShape(14.dp)
+                        )
+                        .clickable(enabled = bothValid) {
+                            onApplyGradientTheme(leftHexDraft, rightHexDraft)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = Color(0xFF050812),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Apply Gradient Theme",
+                            color = Color(0xFF050812),
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 14.sp
+                        )
                     }
-                )
+                }
             }
         }
 
-        // ========================================== //
-        // 2. RELIABLE CREDENTIALS CARD (API KEYS & TOKENS)
-        // ========================================== //
-        item(key = "card_credentials") {
-            GlassCard(highlighted = false) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.rounded.Key, contentDescription = null, tint = accents.primary, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("API & Token Credentials", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = VortexPalette.TextPrimary)
-                }
-                Text(
-                    "Keys are auto-trimmed, safely stored locally, and tested in real-time.",
-                    fontSize = 12.sp,
-                    color = VortexPalette.TextSecondary,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                )
-
-                // Gemini API Key
-                Text("Google Gemini API Key", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = VortexPalette.TextSecondary)
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = geminiInput,
-                    onValueChange = { geminiInput = it },
+        item(key = "model_priority_card") {
+            GlassCard(highlighted = true) {
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("AIzaSy...", color = VortexPalette.TextMuted, fontSize = 13.sp) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Memory,
+                            contentDescription = null,
+                            tint = accents.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "AI Model Priority Order",
+                            color = VortexPalette.TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.White.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, VortexPalette.GlassBorderSubtle),
+                        modifier = Modifier.clickable { onResetModelOrder() }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Reset order",
+                                tint = accents.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Reset",
+                                color = accents.primary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Reorder fallback queue with arrows or tap any model to set it active. Synced with Build screen.",
+                    color = VortexPalette.TextMuted,
+                    fontSize = 11.5.sp
+                )
+                Spacer(Modifier.height(10.dp))
+
+                orderedModels.forEachIndexed { index, model ->
+                    val isActive = model == state.activeModel
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (isActive) accents.primary.copy(alpha = 0.14f) else Color(0x660B1224)
+                            )
+                            .border(
+                                1.dp,
+                                if (isActive) accents.primary.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.09f),
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable { onSelectActiveModel(model) }
+                            .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(if (isActive) accents.gradientBrush else Brush.linearGradient(listOf(Color(0xFF1F2840), Color(0xFF182035)))),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "${index + 1}",
+                                color = if (isActive) Color(0xFF050812) else VortexPalette.TextSecondary,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = model,
+                                color = if (isActive) accents.primary else VortexPalette.TextPrimary,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (isActive) {
+                                Text(
+                                    text = "ACTIVE",
+                                    color = accents.primary,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { onMoveModelOrder(index, index - 1) },
+                            enabled = index > 0,
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowUpward,
+                                contentDescription = "Move up",
+                                tint = if (index > 0) VortexPalette.TextPrimary else VortexPalette.TextMuted.copy(alpha = 0.35f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { onMoveModelOrder(index, index + 1) },
+                            enabled = index < orderedModels.lastIndex,
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowDownward,
+                                contentDescription = "Move down",
+                                tint = if (index < orderedModels.lastIndex) VortexPalette.TextPrimary else VortexPalette.TextMuted.copy(alpha = 0.35f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "engine_behavior_card") {
+            GlassCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Speed,
+                        contentDescription = null,
+                        tint = accents.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Engine Behavior",
+                        color = VortexPalette.TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+
+                SettingsSwitchRow(
+                    title = "Auto-Fallback (429 / 503 Skip)",
+                    subtitle = "Automatically advance down the priority list on rate limit or overload",
+                    checked = state.fallbackEnabled,
+                    onCheckedChange = { onToggleFallback() }
+                )
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 6.dp))
+                SettingsSwitchRow(
+                    title = "Auto-Fix CI Repair",
+                    subtitle = "Prepare repair prompts from failing GitHub Actions logs",
+                    checked = state.autoFixEnabled,
+                    onCheckedChange = { onToggleAutoFix() }
+                )
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 8.dp))
+
+                Text(
+                    text = "Request Timeout",
+                    color = VortexPalette.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TimeoutMode.entries.forEach { mode ->
+                        val selected = state.timeoutMode == mode
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onSelectTimeoutMode(mode) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) accents.primary.copy(alpha = 0.16f) else Color(0x660B1224),
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) accents.primary else Color.White.copy(alpha = 0.12f)
+                            )
+                        ) {
+                            Text(
+                                text = mode.shortLabel,
+                                color = if (selected) accents.primary else VortexPalette.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "credentials_card") {
+            GlassCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Key,
+                        contentDescription = null,
+                        tint = accents.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "API Credentials",
+                        color = VortexPalette.TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = geminiKeyDraft,
+                    onValueChange = { geminiKeyDraft = it },
+                    label = { Text("Gemini API Key") },
                     singleLine = true,
                     visualTransformation = if (showGeminiKey) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
                         IconButton(onClick = { showGeminiKey = !showGeminiKey }) {
                             Icon(
-                                if (showGeminiKey) Icons.rounded.VisibilityOff else Icons.rounded.Visibility,
-                                contentDescription = if (showGeminiKey) "Hide key" else "Show key",
-                                tint = VortexPalette.TextSecondary,
-                                modifier = Modifier.size(18.dp)
+                                imageVector = if (showGeminiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = "Toggle visibility",
+                                tint = VortexPalette.TextSecondary
                             )
                         }
                     },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = VortexPalette.TextPrimary,
-                        unfocusedTextColor = VortexPalette.TextPrimary,
-                        focusedBorderColor = accents.primary,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.15f),
-                        focusedContainerColor = Color(0x66080D1A),
-                        unfocusedContainerColor = Color(0x44080D1A)
-                    ),
-                    shape = RoundedCornerShape(12.dp)
-                )
-
-                Spacer(Modifier.height(8.dp))
-                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    MiniActionButton(
-                        text = "Test Gemini Key",
-                        icon = Icons.rounded.AutoAwesome,
-                        isLoading = state.isTestingGemini,
-                        onClick = { onTestGemini(geminiInput) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    MiniActionButton(
-                        text = "Save Key",
-                        icon = Icons.rounded.Save,
-                        isLoading = false,
-                        onClick = { onSaveCredentials(geminiInput, githubInput) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Animated Gemini Test Result Badge
-                AnimatedVisibility(
-                    visible = state.geminiTestResult != null,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
-                ) {
-                    state.geminiTestResult?.let {
-                        Spacer(Modifier.height(8.dp))
-                        CredentialStatusBadge(result = it)
-                    }
-                }
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp), color = Color.White.copy(alpha = 0.08f))
-
-                // GitHub Personal Access Token
-                Text("GitHub Personal Access Token (PAT)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = VortexPalette.TextSecondary)
+                    colors = settingsFieldColors(accents.primary)
+                )
                 Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = githubInput,
-                    onValueChange = { githubInput = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("ghp_... or github_pat_...", color = VortexPalette.TextMuted, fontSize = 13.sp) },
-                    singleLine = true,
-                    visualTransformation = if (showGitHubToken) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { showGitHubToken = !showGitHubToken }) {
-                            Icon(
-                                if (showGitHubToken) Icons.rounded.VisibilityOff else Icons.rounded.Visibility,
-                                contentDescription = if (showGitHubToken) "Hide token" else "Show token",
-                                tint = VortexPalette.TextSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = VortexPalette.TextPrimary,
-                        unfocusedTextColor = VortexPalette.TextPrimary,
-                        focusedBorderColor = accents.secondary,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.15f),
-                        focusedContainerColor = Color(0x66080D1A),
-                        unfocusedContainerColor = Color(0x44080D1A)
-                    ),
-                    shape = RoundedCornerShape(12.dp)
-                )
-
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    MiniActionButton(
-                        text = "Test GitHub PAT",
-                        icon = Icons.rounded.Shield,
-                        isLoading = state.isTestingGitHub,
-                        onClick = { onTestGitHub(githubInput) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    MiniActionButton(
-                        text = "Save PAT",
-                        icon = Icons.rounded.Save,
-                        isLoading = false,
-                        onClick = { onSaveCredentials(geminiInput, githubInput) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Animated GitHub Test Result Badge
-                AnimatedVisibility(
-                    visible = state.githubTestResult != null,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
-                ) {
-                    state.githubTestResult?.let {
-                        Spacer(Modifier.height(8.dp))
-                        CredentialStatusBadge(result = it)
-                    }
-                }
-            }
-        }
-
-        // ========================================== //
-        // 3. AI MODEL PRIORITY ORDER & FALLBACK CARD
-        // ========================================== //
-        item(key = "card_model_priority_order") {
-            GlassCard(highlighted = false) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.rounded.AutoAwesome, contentDescription = null, tint = accents.primary, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("AI Model Priority Order", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = VortexPalette.TextPrimary)
-                    }
-                    IconButton(onClick = onResetModelOrder, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.rounded.Refresh, contentDescription = "Reset default order", tint = VortexPalette.TextSecondary, modifier = Modifier.size(16.dp))
-                    }
-                }
-                Text(
-                    "Models are queried in sequence. If a 429 quota or 503 outage occurs, Vortex automatically skips to the next priority model.",
-                    fontSize = 12.sp,
-                    color = VortexPalette.TextSecondary,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    state.modelPriorityOrder.forEachIndexed { index, modelName ->
-                        val isActive = modelName == state.activeModel
-                        ModelPriorityRow(
-                            index = index + 1,
-                            modelName = modelName,
-                            isActive = isActive,
-                            isFirst = index == 0,
-                            isLast = index == state.modelPriorityOrder.lastIndex,
-                            onSelectActive = { onSelectActiveModel(modelName) },
-                            onMoveUp = { onMoveModelUp(modelName) },
-                            onMoveDown = { onMoveModelDown(modelName) }
-                        )
-                    }
-                }
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = Color.White.copy(alpha = 0.08f))
-
-                // Toggle switches
-                SettingsToggleRow(
-                    icon = Icons.rounded.Speed,
-                    title = "AI Auto-Fallback",
-                    subtitle = "Skip immediately to next model on HTTP 429/503 quota errors",
-                    checked = state.fallbackEnabled,
-                    onCheckedChange = { onToggleFallback() }
-                )
-                Spacer(Modifier.height(8.dp))
-                SettingsToggleRow(
-                    icon = Icons.rounded.Check,
-                    title = "AI Remote Auto-Fix",
-                    subtitle = "Inspect and correct GitHub workflow errors automatically",
-                    checked = state.autoFixEnabled,
-                    onCheckedChange = { onToggleAutoFix() }
-                )
-            }
-        }
-
-        // ========================================== //
-        // 4. SFX & AUDIO HAPTICS CARD
-        // ========================================== //
-        item(key = "card_audio_haptics") {
-            GlassCard(highlighted = false) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (state.sfxEnabled) Icons.rounded.VolumeUp else Icons.rounded.VolumeOff, contentDescription = null, tint = accents.primary, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Haptics & Sound Effects", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = VortexPalette.TextPrimary)
-                }
-                Text(
-                    "Soft physical feedback on buttons, tabs, build starts, and completions.",
-                    fontSize = 12.sp,
-                    color = VortexPalette.TextSecondary,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                )
-
-                SettingsToggleRow(
-                    icon = Icons.rounded.GraphicEq,
-                    title = "Enable Sound & Haptics",
-                    subtitle = "Play soft tactile feedback on interactions",
-                    checked = state.sfxEnabled,
-                    onCheckedChange = { onToggleSfx() }
-                )
-
-                if (state.sfxEnabled) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        MiniActionButton(
-                            text = "Test Tap SFX",
-                            icon = Icons.rounded.PlayArrow,
-                            isLoading = false,
-                            onClick = { onTestSfxType(SfxType.BUTTON_TAP) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        MiniActionButton(
-                            text = "Test Success SFX",
-                            icon = Icons.rounded.Check,
-                            isLoading = false,
-                            onClick = { onTestSfxType(SfxType.BUILD_SUCCESS) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-        }
-
-        // ========================================== //
-        // 5. TIMEOUT PROFILES CARD
-        // ========================================== //
-        item(key = "card_timeouts") {
-            GlassCard(highlighted = false) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.rounded.Timer, contentDescription = null, tint = accents.primary, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Network Timeout Configuration", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = VortexPalette.TextPrimary)
-                }
-                Spacer(Modifier.height(10.dp))
-
-                TimeoutMode.entries.forEach { mode ->
-                    val isSelected = state.timeoutMode == mode
+                    TestResultBadge(result = state.geminiTestResult)
                     Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onSelectTimeout(mode) },
                         shape = RoundedCornerShape(10.dp),
-                        color = if (isSelected) accents.primary.copy(alpha = 0.14f) else Color(0x330C1224),
-                        border = BorderStroke(1.dp, if (isSelected) accents.primary else Color.White.copy(alpha = 0.08f))
+                        color = accents.primary.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, accents.primary.copy(alpha = 0.45f)),
+                        modifier = Modifier.clickable(enabled = !state.isTestingGemini) {
+                            onTestGemini(geminiKeyDraft)
+                        }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(mode.label, fontSize = 13.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium, color = if (isSelected) Color.White else VortexPalette.TextSecondary)
-                            if (isSelected) {
-                                Icon(Icons.rounded.CheckCircle, contentDescription = null, tint = accents.primary, modifier = Modifier.size(16.dp))
+                            if (state.isTestingGemini) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(13.dp),
+                                    strokeWidth = 2.dp,
+                                    color = accents.primary
+                                )
+                                Spacer(Modifier.width(6.dp))
                             }
+                            Text(
+                                text = "Test Gemini",
+                                color = accents.primary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
+
+                Spacer(Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = githubTokenDraft,
+                    onValueChange = { githubTokenDraft = it },
+                    label = { Text("GitHub Personal Access Token") },
+                    singleLine = true,
+                    visualTransformation = if (showGitHubToken) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showGitHubToken = !showGitHubToken }) {
+                            Icon(
+                                imageVector = if (showGitHubToken) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = "Toggle visibility",
+                                tint = VortexPalette.TextSecondary
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = settingsFieldColors(accents.primary)
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = githubOwnerDraft,
+                    onValueChange = { githubOwnerDraft = it },
+                    label = { Text("GitHub Owner / Username") },
+                    placeholder = { Text("auto-detected on test") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = settingsFieldColors(accents.primary)
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TestResultBadge(result = state.githubTestResult)
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = accents.secondary.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, accents.secondary.copy(alpha = 0.45f)),
+                        modifier = Modifier.clickable(enabled = !state.isTestingGitHub) {
+                            onTestGitHub(githubTokenDraft)
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (state.isTestingGitHub) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(13.dp),
+                                    strokeWidth = 2.dp,
+                                    color = accents.secondary
+                                )
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text(
+                                text = "Test GitHub",
+                                color = accents.secondary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(accents.gradientBrush)
+                        .clickable { onSaveCredentials(geminiKeyDraft, githubTokenDraft, githubOwnerDraft) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Save,
+                            contentDescription = null,
+                            tint = Color(0xFF050812),
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = "Save Credentials",
+                            color = Color(0xFF050812),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp
+                        )
+                    }
+                }
             }
         }
+
+        item(key = "audio_card") {
+            GlassCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.GraphicEq,
+                        contentDescription = null,
+                        tint = accents.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Haptics & UI Sound",
+                        color = VortexPalette.TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                SettingsSwitchRow(
+                    title = "Interactive SFX & Haptics",
+                    subtitle = "Subtle tactile feedback on taps, switches & build alerts",
+                    checked = state.sfxEnabled,
+                    onCheckedChange = { onToggleSfx() }
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0x660B1224),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                        modifier = Modifier.clickable { onPreviewSfx(SfxType.BUTTON_TAP) }
+                    ) {
+                        Text(
+                            text = "Preview Tap",
+                            color = VortexPalette.TextPrimary,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0x660B1224),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                        modifier = Modifier.clickable { onPreviewSfx(SfxType.BUILD_SUCCESS) }
+                    ) {
+                        Text(
+                            text = "Preview Success",
+                            color = VortexPalette.TextPrimary,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        item { Spacer(Modifier.height(16.dp)) }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ColorPickerCard(
-    modifier: Modifier = Modifier,
+private fun ColorEditorSubCard(
     title: String,
+    subtitle: String,
     hexValue: String,
+    parsedColor: Color,
+    modifier: Modifier = Modifier,
     onHexChange: (String) -> Unit,
-    onSwatchSelect: (String) -> Unit,
+    onSelectSwatch: (String) -> Unit,
     onCopy: () -> Unit
 ) {
-    val accents = LocalVortexAccents.current
-    val resolvedColor = parseHexColor(hexValue, accents.primary)
-
+    val isValid = VortexDefaults.isValidHex(hexValue)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF090E1A))
-            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
-            .padding(10.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0x880C1326))
+            .border(
+                width = 1.dp,
+                color = if (isValid) parsedColor.copy(alpha = 0.55f) else VortexPalette.LogErr,
+                shape = RoundedCornerShape(14.dp)
+            )
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(title, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = VortexPalette.TextSecondary)
-            IconButton(onClick = onCopy, modifier = Modifier.size(22.dp)) {
-                Icon(Icons.rounded.ContentCopy, contentDescription = "Copy Hex", tint = VortexPalette.TextMuted, modifier = Modifier.size(13.dp))
-            }
-        }
-
-        Spacer(Modifier.height(6.dp))
-
-        // Color Preview Chip + Hex Input
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(resolvedColor)
-                    .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-            )
-            Spacer(Modifier.width(8.dp))
-            OutlinedTextField(
-                value = hexValue,
-                onValueChange = { if (it.length <= 9) onHexChange(it) },
-                singleLine = true,
-                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = Color.White),
-                modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = accents.primary,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.15f),
-                    focusedContainerColor = Color(0x66080D1A),
-                    unfocusedContainerColor = Color(0x44080D1A)
-                ),
-                shape = RoundedCornerShape(8.dp)
-            )
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        // Circular Swatches
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            VortexDefaults.quickHexSwatches.take(8).forEach { swatchHex ->
-                val swatchColor = parseHexColor(swatchHex, Color.Gray)
-                val isSelected = hexValue.equals(swatchHex, ignoreCase = true)
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(14.dp)
                         .clip(CircleShape)
-                        .background(swatchColor)
-                        .border(if (isSelected) 2.dp else 1.dp, if (isSelected) Color.White else Color.White.copy(alpha = 0.2f), CircleShape)
-                        .clickable { onSwatchSelect(swatchHex) }
+                        .background(parsedColor)
+                        .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
+                )
+                Spacer(Modifier.width(6.dp))
+                Column {
+                    Text(
+                        text = title,
+                        color = VortexPalette.TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = subtitle,
+                        color = VortexPalette.TextMuted,
+                        fontSize = 9.5.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+            IconButton(onClick = onCopy, modifier = Modifier.size(26.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentCopy,
+                    contentDescription = "Copy hex",
+                    tint = VortexPalette.TextSecondary,
+                    modifier = Modifier.size(14.dp)
                 )
             }
         }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            VortexDefaults.swatchPalette.forEach { swatchHex ->
+                val swatchColor = remember(swatchHex) { parseHexColor(swatchHex, parsedColor) }
+                val selected = hexValue.equals(swatchHex, ignoreCase = true)
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(swatchColor)
+                        .border(
+                            width = if (selected) 2.dp else 1.dp,
+                            color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
+                            shape = CircleShape
+                        )
+                        .clickable { onSelectSwatch(swatchHex) }
+                )
+            }
+        }
+
+        OutlinedTextField(
+            value = hexValue,
+            onValueChange = onHexChange,
+            singleLine = true,
+            isError = !isValid,
+            placeholder = { Text("#RRGGBB", fontSize = 11.5.sp) },
+            textStyle = androidx.compose.ui.text.TextStyle(
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                color = VortexPalette.TextPrimary
+            ),
+            modifier = Modifier.fillMaxWidth(),
+            colors = settingsFieldColors(parsedColor)
+        )
     }
 }
 
 @Composable
-private fun PresetPill(
+private fun PresetThemePill(
     preset: PresetTheme,
-    isSelected: Boolean,
+    selected: Boolean,
     onClick: () -> Unit
 ) {
-    val start = parseHexColor(preset.primaryHex, Color.Cyan)
-    val end = parseHexColor(preset.secondaryHex, Color.Magenta)
-    val brush = remember(start, end) { Brush.horizontalGradient(listOf(start, end)) }
-
+    val pColor = remember(preset.primaryHex) { parseHexColor(preset.primaryHex, Color(0xFF00D4FF)) }
+    val sColor = remember(preset.secondaryHex) { parseHexColor(preset.secondaryHex, Color(0xFF9D4EDD)) }
+    val brush = remember(pColor, sColor) { Brush.horizontalGradient(listOf(pColor, sColor)) }
     Surface(
-        modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
-        color = if (isSelected) Color(0x33FFFFFF) else Color(0x1AFFFFFF),
-        border = BorderStroke(1.dp, if (isSelected) Color.White else Color.White.copy(alpha = 0.15f))
+        shape = RoundedCornerShape(999.dp),
+        color = if (selected) Color(0xCC18233E) else Color(0x770C1326),
+        border = if (selected) BorderStroke(1.2.dp, brush) else BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        modifier = Modifier.clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(12.dp)
-                    .clip(CircleShape)
+                    .width(20.dp)
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(999.dp))
                     .background(brush)
             )
+            Spacer(Modifier.width(7.dp))
             Text(
                 text = preset.name,
-                fontSize = 11.sp,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = if (isSelected) Color.White else VortexPalette.TextSecondary
+                color = if (selected) VortexPalette.TextPrimary else VortexPalette.TextSecondary,
+                fontSize = 11.5.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             )
         }
     }
 }
 
 @Composable
-private fun CredentialStatusBadge(result: CredentialTestResult) {
-    val bgColor = if (result.success) Color(0x2210B981) else Color(0x26EF4444)
-    val borderColor = if (result.success) Color(0xFF10B981) else Color(0xFFEF4444)
-    val icon = if (result.success) Icons.rounded.CheckCircle else Icons.rounded.ErrorOutline
-    val textColor = if (result.success) Color(0xFF34D399) else Color(0xFFF87171)
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        color = bgColor,
-        border = BorderStroke(1.dp, borderColor)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(icon, contentDescription = null, tint = textColor, modifier = Modifier.size(16.dp))
-            Column {
-                Text(result.message, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = textColor)
-                if (result.latencyMs > 0) {
-                    Text("Latency: ${result.latencyMs}ms", fontSize = 10.sp, color = textColor.copy(alpha = 0.8f))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ModelPriorityRow(
-    index: Int,
-    modelName: String,
-    isActive: Boolean,
-    isFirst: Boolean,
-    isLast: Boolean,
-    onSelectActive: () -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit
-) {
-    val accents = LocalVortexAccents.current
-    val shape = RoundedCornerShape(10.dp)
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .clickable(onClick = onSelectActive),
-        shape = shape,
-        color = if (isActive) accents.primary.copy(alpha = 0.14f) else Color(0x33090F1E),
-        border = BorderStroke(1.dp, if (isActive) accents.primary.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.08f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "#$index",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    color = if (isActive) accents.primary else VortexPalette.TextMuted,
-                    modifier = Modifier.width(28.dp)
-                )
-                Text(
-                    text = modelName,
-                    fontSize = 12.5.sp,
-                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isActive) Color.White else VortexPalette.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (isActive) {
-                    Spacer(Modifier.width(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = accents.primary.copy(alpha = 0.2f),
-                        border = BorderStroke(0.5.dp, accents.primary)
-                    ) {
-                        Text(
-                            "ACTIVE",
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = accents.primary,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                        )
-                    }
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onMoveUp,
-                    enabled = !isFirst,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        Icons.rounded.ArrowUpward,
-                        contentDescription = "Move Up",
-                        tint = if (isFirst) VortexPalette.TextMuted.copy(alpha = 0.25f) else VortexPalette.TextSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                IconButton(
-                    onClick = onMoveDown,
-                    enabled = !isLast,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        Icons.rounded.ArrowDownward,
-                        contentDescription = "Move Down",
-                        tint = if (isLast) VortexPalette.TextMuted.copy(alpha = 0.25f) else VortexPalette.TextSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsToggleRow(
-    icon: ImageVector,
+private fun SettingsSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -800,63 +921,73 @@ private fun SettingsToggleRow(
 ) {
     val accents = LocalVortexAccents.current
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = accents.primary, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(10.dp))
-            Column {
-                Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = VortexPalette.TextPrimary)
-                Text(subtitle, fontSize = 11.sp, color = VortexPalette.TextSecondary)
-            }
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(
+                text = title,
+                color = VortexPalette.TextPrimary,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp
+            )
+            Text(
+                text = subtitle,
+                color = VortexPalette.TextMuted,
+                fontSize = 11.sp
+            )
         }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
+                checkedThumbColor = Color(0xFF050812),
                 checkedTrackColor = accents.primary,
-                uncheckedTrackColor = Color(0xFF1E283E),
-                uncheckedThumbColor = VortexPalette.TextMuted
+                uncheckedThumbColor = VortexPalette.TextSecondary,
+                uncheckedTrackColor = Color(0xFF1F2840)
             )
         )
     }
 }
 
 @Composable
-private fun MiniActionButton(
-    text: String,
-    icon: ImageVector,
-    isLoading: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val accents = LocalVortexAccents.current
-    Surface(
-        modifier = modifier
-            .height(38.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(enabled = !isLoading, onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
-        color = Color(0x2E1E2C4D),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            if (isLoading) {
-                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = accents.primary)
-            } else {
-                Icon(icon, contentDescription = null, tint = accents.primary, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            }
-        }
+private fun TestResultBadge(result: CredentialTestResult?) {
+    if (result == null) {
+        Spacer(Modifier.width(4.dp))
+        return
+    }
+    val tint = if (result.ok) VortexPalette.LogOk else VortexPalette.LogErr
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 8.dp)) {
+        Icon(
+            imageVector = if (result.ok) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = result.message,
+            color = tint,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
+
+@Composable
+private fun settingsFieldColors(accent: Color) = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = accent,
+    unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
+    errorBorderColor = VortexPalette.LogErr,
+    focusedTextColor = VortexPalette.TextPrimary,
+    unfocusedTextColor = VortexPalette.TextPrimary,
+    focusedContainerColor = Color(0x880B1224),
+    unfocusedContainerColor = Color(0x660B1224),
+    cursorColor = accent,
+    focusedLabelColor = accent,
+    unfocusedLabelColor = VortexPalette.TextSecondary,
+    focusedPlaceholderColor = VortexPalette.TextMuted,
+    unfocusedPlaceholderColor = VortexPalette.TextMuted
+)
