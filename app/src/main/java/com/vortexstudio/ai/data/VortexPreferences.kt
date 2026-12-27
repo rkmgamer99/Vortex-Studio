@@ -29,19 +29,23 @@ class VortexPreferences(context: Context) {
         prefs.edit().putString(KEY_GITHUB_TOKEN, token.trim()).apply()
     }
 
-    fun getActiveModel(): String =
-        prefs.getString(KEY_ACTIVE_MODEL, VortexDefaults.availableModels.first())
-            ?: VortexDefaults.availableModels.first()
+    fun getGitHubOwner(): String = prefs.getString(KEY_GITHUB_OWNER, "").orEmpty()
 
-    fun setActiveModel(model: String) {
-        prefs.edit().putString(KEY_ACTIVE_MODEL, model).apply()
+    fun setGitHubOwner(owner: String) {
+        prefs.edit().putString(KEY_GITHUB_OWNER, owner.trim().removePrefix("@")).apply()
     }
 
-    fun getFallbackModel(): String =
-        prefs.getString(KEY_FALLBACK_MODEL, "gemini-2.0-flash") ?: "gemini-2.0-flash"
+    fun getActiveModel(): String {
+        val stored = prefs.getString(KEY_ACTIVE_MODEL, VortexDefaults.availableModels.first())
+        val sanitized = VortexDefaults.sanitizeModel(stored)
+        if (sanitized != stored) {
+            setActiveModel(sanitized)
+        }
+        return sanitized
+    }
 
-    fun setFallbackModel(model: String) {
-        prefs.edit().putString(KEY_FALLBACK_MODEL, model).apply()
+    fun setActiveModel(model: String) {
+        prefs.edit().putString(KEY_ACTIVE_MODEL, VortexDefaults.sanitizeModel(model)).apply()
     }
 
     fun isFallbackEnabled(): Boolean = prefs.getBoolean(KEY_FALLBACK_ENABLED, true)
@@ -50,9 +54,21 @@ class VortexPreferences(context: Context) {
         prefs.edit().putBoolean(KEY_FALLBACK_ENABLED, enabled).apply()
     }
 
+    fun isAutoFixEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_FIX_ENABLED, true)
+
+    fun setAutoFixEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_FIX_ENABLED, enabled).apply()
+    }
+
+    fun isSfxEnabled(): Boolean = prefs.getBoolean(KEY_SFX_ENABLED, true)
+
+    fun setSfxEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SFX_ENABLED, enabled).apply()
+    }
+
     fun getTimeoutMode(): TimeoutMode {
-        val name = prefs.getString(KEY_TIMEOUT_MODE, TimeoutMode.BALANCED.name)
-        return TimeoutMode.entries.firstOrNull { it.name == name } ?: TimeoutMode.BALANCED
+        val name = prefs.getString(KEY_TIMEOUT_MODE, TimeoutMode.STANDARD.name)
+        return TimeoutMode.entries.firstOrNull { it.name == name } ?: TimeoutMode.STANDARD
     }
 
     fun setTimeoutMode(mode: TimeoutMode) {
@@ -89,10 +105,10 @@ class VortexPreferences(context: Context) {
             buildList(arr.length()) {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
-                    val mode = BuildMode.entries.firstOrNull { it.name == obj.optString("mode") }
-                        ?: BuildMode.APP_GAME
+                    val mode = BuildMode.fromPersistedName(obj.optString("mode"))
                     val status = BuildStatus.entries.firstOrNull { it.name == obj.optString("status") }
                         ?: BuildStatus.DRAFT
+                    val sanitizedModel = VortexDefaults.sanitizeModel(obj.optString("lastModel"))
                     add(
                         VortexProject(
                             id = obj.optString("id", UUID.randomUUID().toString()),
@@ -103,60 +119,72 @@ class VortexPreferences(context: Context) {
                             updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
                             lastSummary = obj.optString("lastSummary", ""),
                             lastError = obj.optString("lastError", ""),
-                            lastModel = obj.optString("lastModel", "gemini-2.5-flash")
+                            lastModel = sanitizedModel,
+                            githubOwner = obj.optString("githubOwner", ""),
+                            apkLocalPath = obj.optString("apkLocalPath", "")
                         )
                     )
                 }
             }
         } catch (_: Exception) {
-            emptyList()
+            defaultSeedProjects()
         }
     }
 
     fun saveProjects(projects: List<VortexProject>) {
         val arr = JSONArray()
-        projects.forEach { project ->
-            val obj = JSONObject().apply {
-                put("id", project.id)
-                put("repoName", project.repoName)
-                put("mode", project.mode.name)
-                put("prompt", project.prompt)
-                put("status", project.status.name)
-                put("updatedAt", project.updatedAt)
-                put("lastSummary", project.lastSummary)
-                put("lastError", project.lastError)
-                put("lastModel", project.lastModel)
-            }
-            arr.put(obj)
+        projects.forEach { p ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("repoName", p.repoName)
+                    put("mode", p.mode.name)
+                    put("prompt", p.prompt)
+                    put("status", p.status.name)
+                    put("updatedAt", p.updatedAt)
+                    put("lastSummary", p.lastSummary)
+                    put("lastError", p.lastError)
+                    put("lastModel", VortexDefaults.sanitizeModel(p.lastModel))
+                    put("githubOwner", p.githubOwner)
+                    put("apkLocalPath", p.apkLocalPath)
+                }
+            )
         }
-        prefs.edit()
-            .putString(KEY_PROJECTS_JSON, arr.toString())
-            .putBoolean(KEY_PROJECTS_INITIALIZED, true)
-            .apply()
+        prefs.edit().putString(KEY_PROJECTS_JSON, arr.toString()).apply()
     }
 
     private fun defaultSeedProjects(): List<VortexProject> {
         val now = System.currentTimeMillis()
         return listOf(
             VortexProject(
-                id = "seed-vortex-plugin",
-                repoName = "vortex-skyblock-core",
-                mode = BuildMode.PLUGIN,
-                prompt = "Paper 1.21 Skyblock core with island levels, /is gui menu, and async SQLite persistence.",
+                id = "seed-android-app",
+                repoName = "vortex-neon-companion",
+                mode = BuildMode.ANDROID_APP,
+                prompt = "Glassmorphic Android companion app with persistent signing keystore and GitHub Release APK publishing.",
                 status = BuildStatus.READY,
-                updatedAt = now - 3600_000L,
-                lastSummary = "Blueprint validated: 4 modules, Paper API 1.21.4, HikariCP + Gradle ShadowJar.",
-                lastModel = "gemini-2.5-flash"
+                updatedAt = now - 3_600_000L,
+                lastSummary = "Persistent signing keystore & release pipeline configured.",
+                lastModel = VortexDefaults.availableModels.first()
             ),
             VortexProject(
-                id = "seed-vortex-app",
-                repoName = "cyber-synth-mobile",
-                mode = BuildMode.APP_GAME,
-                prompt = "Jetpack Compose cyberpunk synth sequencer with 16-step pad grid and low-latency audio.",
+                id = "seed-godot-game",
+                repoName = "orbit-drift-godot4",
+                mode = BuildMode.GODOT_GAME,
+                prompt = "Godot 4 arcade orbital drift game with touch controls, particle trails, and signed Android export workflow.",
                 status = BuildStatus.DRAFT,
-                updatedAt = now - 7200_000L,
-                lastSummary = "Draft saved — ready for AI architecture generation.",
-                lastModel = "gemini-2.5-flash"
+                updatedAt = now - 7_200_000L,
+                lastSummary = "Godot 4 export template ready with persistent keystore caching.",
+                lastModel = VortexDefaults.availableModels.first()
+            ),
+            VortexProject(
+                id = "seed-my-edition",
+                repoName = "vortex-launcher-edition",
+                mode = BuildMode.MY_EDITION,
+                prompt = "Custom Launcher Mode edition with 30-minute deep AI generation timeout and auto-fallback resilience.",
+                status = BuildStatus.DRAFT,
+                updatedAt = now - 10_800_000L,
+                lastSummary = "Configured for 1800s (30 min) deep Launcher Mode timeout.",
+                lastModel = VortexDefaults.availableModels.first()
             )
         )
     }
@@ -165,13 +193,15 @@ class VortexPreferences(context: Context) {
         private const val PREFS_NAME = "vortex_studio_prefs"
         private const val KEY_GEMINI_API = "gemini_api_key"
         private const val KEY_GITHUB_TOKEN = "github_token"
+        private const val KEY_GITHUB_OWNER = "github_owner"
         private const val KEY_ACTIVE_MODEL = "active_model"
-        private const val KEY_FALLBACK_MODEL = "fallback_model"
         private const val KEY_FALLBACK_ENABLED = "fallback_enabled"
+        private const val KEY_AUTO_FIX_ENABLED = "auto_fix_enabled"
+        private const val KEY_SFX_ENABLED = "sfx_enabled"
         private const val KEY_TIMEOUT_MODE = "timeout_mode"
-        private const val KEY_PRIMARY_HEX = "primary_hex"
-        private const val KEY_SECONDARY_HEX = "secondary_hex"
-        private const val KEY_PROJECTS_INITIALIZED = "projects_initialized"
+        private const val KEY_PRIMARY_HEX = "gradient_primary_hex"
+        private const val KEY_SECONDARY_HEX = "gradient_secondary_hex"
         private const val KEY_PROJECTS_JSON = "projects_json"
+        private const val KEY_PROJECTS_INITIALIZED = "projects_initialized"
     }
 }
