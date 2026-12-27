@@ -1,6 +1,7 @@
 package com.vortexstudio.ai.ui.theme
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -35,18 +36,18 @@ val LocalVortexAccents = staticCompositionLocalOf {
     VortexAccentColors(
         primary = p,
         secondary = s,
-        gradientBrush = Brush.linearGradient(listOf(p, s)),
+        gradientBrush = Brush.horizontalGradient(listOf(p, s)),
         borderBrush = Brush.linearGradient(
             listOf(
-                p.copy(alpha = 0.78f),
+                p.copy(alpha = 0.80f),
                 Color.White.copy(alpha = 0.28f),
-                s.copy(alpha = 0.78f)
+                s.copy(alpha = 0.80f)
             )
         ),
-        softGlowBrush = Brush.linearGradient(
+        softGlowBrush = Brush.horizontalGradient(
             listOf(
-                p.copy(alpha = 0.22f),
-                s.copy(alpha = 0.18f)
+                p.copy(alpha = 0.24f),
+                s.copy(alpha = 0.20f)
             )
         )
     )
@@ -120,7 +121,7 @@ private val VortexTypography = Typography(
 fun parseHexColor(hex: String, fallback: Color): Color {
     if (!VortexDefaults.isValidHex(hex)) return fallback
     return try {
-        val clean = hex.trim().removePrefix("#")
+        val clean = hex.trim().removePrefix("#").uppercase()
         val colorLong = if (clean.length == 6) {
             "FF$clean".toLong(16)
         } else {
@@ -144,53 +145,59 @@ fun VortexTheme(
         parseHexColor(gradientTheme.secondaryHex, Color(0xFF9D4EDD))
     }
 
-    // Global smooth animation of start & end gradient accents app-wide
     val animatedPrimary by animateColorAsState(
         targetValue = targetPrimary,
-        animationSpec = tween(durationMillis = 450),
-        label = "vortex_primary_accent_anim"
+        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        label = "vortex_primary_accent"
     )
     val animatedSecondary by animateColorAsState(
         targetValue = targetSecondary,
-        animationSpec = tween(durationMillis = 450),
-        label = "vortex_secondary_accent_anim"
+        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        label = "vortex_secondary_accent"
     )
 
     val accents = remember(animatedPrimary, animatedSecondary) {
         VortexAccentColors(
             primary = animatedPrimary,
             secondary = animatedSecondary,
-            gradientBrush = Brush.linearGradient(listOf(animatedPrimary, animatedSecondary)),
+            gradientBrush = Brush.horizontalGradient(listOf(animatedPrimary, animatedSecondary)),
             borderBrush = Brush.linearGradient(
                 listOf(
                     animatedPrimary.copy(alpha = 0.85f),
-                    Color.White.copy(alpha = 0.35f),
+                    Color.White.copy(alpha = 0.28f),
                     animatedSecondary.copy(alpha = 0.85f)
                 )
             ),
-            softGlowBrush = Brush.linearGradient(
+            softGlowBrush = Brush.horizontalGradient(
                 listOf(
-                    animatedPrimary.copy(alpha = 0.25f),
+                    animatedPrimary.copy(alpha = 0.22f),
                     animatedSecondary.copy(alpha = 0.20f)
                 )
             )
         )
     }
 
-    val darkColors = darkColorScheme(
-        primary = animatedPrimary,
-        secondary = animatedSecondary,
-        background = VortexPalette.VoidBg,
-        surface = VortexPalette.SurfaceDeep,
-        onPrimary = Color(0xFF060A14),
-        onSecondary = Color(0xFF060A14),
-        onBackground = VortexPalette.TextPrimary,
-        onSurface = VortexPalette.TextPrimary
-    )
+    val colorScheme = remember(animatedPrimary, animatedSecondary) {
+        darkColorScheme(
+            primary = animatedPrimary,
+            onPrimary = Color(0xFF050812),
+            secondary = animatedSecondary,
+            onSecondary = Color(0xFF050812),
+            tertiary = animatedPrimary,
+            background = VortexPalette.VoidBg,
+            onBackground = VortexPalette.TextPrimary,
+            surface = VortexPalette.SurfaceDeep,
+            onSurface = VortexPalette.TextPrimary,
+            surfaceVariant = VortexPalette.GlassCard,
+            onSurfaceVariant = VortexPalette.TextSecondary,
+            error = VortexPalette.LogErr,
+            onError = Color(0xFF050812)
+        )
+    }
 
     CompositionLocalProvider(LocalVortexAccents provides accents) {
         MaterialTheme(
-            colorScheme = darkColors,
+            colorScheme = colorScheme,
             typography = VortexTypography,
             content = content
         )
