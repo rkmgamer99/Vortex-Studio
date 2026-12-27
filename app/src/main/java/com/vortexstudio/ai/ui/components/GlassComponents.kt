@@ -1,8 +1,15 @@
 package com.vortexstudio.ai.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,17 +28,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vortexstudio.ai.ui.theme.LocalVortexAccents
+import com.vortexstudio.ai.ui.theme.VortexPalette
 
 @Composable
 fun GlassCard(
@@ -49,8 +61,8 @@ fun GlassCard(
         Brush.linearGradient(
             listOf(
                 Color.White.copy(alpha = 0.16f),
-                accents.primary.copy(alpha = 0.18f),
-                accents.secondary.copy(alpha = 0.16f)
+                accents.primary.copy(alpha = 0.22f),
+                accents.secondary.copy(alpha = 0.18f)
             )
         )
     }
@@ -64,7 +76,11 @@ fun GlassCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .border(width = if (highlighted) 1.2.dp else 1.dp, brush = borderBrush, shape = shape),
+            .border(
+                width = if (highlighted) 1.25.dp else 1.dp,
+                brush = borderBrush,
+                shape = shape
+            ),
         shape = shape,
         color = Color.Transparent,
         tonalElevation = 0.dp,
@@ -90,11 +106,30 @@ fun VortexGradientButton(
 ) {
     val accents = LocalVortexAccents.current
     val shape = RoundedCornerShape(14.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed && enabled && !isLoading) 0.965f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "gradient_btn_scale"
+    )
+    val borderAlpha by animateFloatAsState(
+        targetValue = if (enabled) (if (isPressed) 0.45f else 0.28f) else 0.08f,
+        animationSpec = tween(160),
+        label = "gradient_btn_border"
+    )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(50.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .clip(shape)
             .background(
                 brush = if (enabled) accents.gradientBrush else Brush.linearGradient(
@@ -103,15 +138,21 @@ fun VortexGradientButton(
             )
             .border(
                 width = 1.dp,
-                color = Color.White.copy(alpha = if (enabled) 0.25f else 0.08f),
+                color = Color.White.copy(alpha = borderAlpha),
                 shape = shape
             )
-            .clickable(enabled = enabled && !isLoading, onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled && !isLoading,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 14.dp)
         ) {
             if (isLoading) {
                 CircularProgressIndicator(
@@ -131,9 +172,12 @@ fun VortexGradientButton(
             }
             Text(
                 text = text,
-                color = if (enabled) Color(0xFF050811) else Color(0xFF8692A6),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold
+                color = if (enabled) Color(0xFF060A14) else VortexPalette.TextMuted,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.3.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -142,42 +186,84 @@ fun VortexGradientButton(
 @Composable
 fun GlassPillButton(
     text: String,
-    selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    enabled: Boolean = true,
     icon: ImageVector? = null
 ) {
     val accents = LocalVortexAccents.current
-    val shape = RoundedCornerShape(10.dp)
-    Box(
+    val shape = RoundedCornerShape(12.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed && enabled) 0.94f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "pill_btn_scale"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            !enabled -> VortexPalette.TextMuted
+            selected -> VortexPalette.TextPrimary
+            else -> VortexPalette.TextSecondary
+        },
+        animationSpec = tween(220),
+        label = "pill_text_color"
+    )
+    val borderBrush = if (selected) {
+        accents.borderBrush
+    } else {
+        Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = 0.14f),
+                Color.White.copy(alpha = 0.08f)
+            )
+        )
+    }
+    val bgBrush = if (selected) {
+        accents.softGlowBrush
+    } else {
+        Brush.horizontalGradient(listOf(Color(0x88141D35), Color(0x880E1528)))
+    }
+
+    Row(
         modifier = modifier
-            .clip(shape)
-            .background(if (selected) accents.primary.copy(alpha = 0.22f) else Color(0x331E293B))
-            .border(
-                width = 1.dp,
-                color = if (selected) accents.primary.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.12f),
-                shape = shape
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (selected) accents.primary else Color(0xFF94A3B8),
-                    modifier = Modifier.size(14.dp)
-                )
-                Spacer(Modifier.width(6.dp))
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
             }
-            Text(
-                text = text,
-                color = if (selected) Color.White else Color(0xFF94A3B8),
-                fontSize = 12.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            .clip(shape)
+            .background(bgBrush)
+            .border(width = if (selected) 1.1.dp else 0.9.dp, brush = borderBrush, shape = shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick
             )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) accents.primary else contentColor,
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(Modifier.width(6.dp))
         }
+        Text(
+            text = text,
+            color = contentColor,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
