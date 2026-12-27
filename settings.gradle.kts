@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Vortex Studio"
+rootProject.name = "Vortex-Studio"
 include(":app")
