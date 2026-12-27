@@ -27,7 +27,8 @@ data class VortexAccentColors(
     val secondary: Color,
     val gradientBrush: Brush,
     val borderBrush: Brush,
-    val softGlowBrush: Brush
+    val softGlowBrush: Brush,
+    val ambientBgBrush: Brush
 )
 
 val LocalVortexAccents = staticCompositionLocalOf {
@@ -39,15 +40,22 @@ val LocalVortexAccents = staticCompositionLocalOf {
         gradientBrush = Brush.horizontalGradient(listOf(p, s)),
         borderBrush = Brush.linearGradient(
             listOf(
-                p.copy(alpha = 0.80f),
+                p.copy(alpha = 0.85f),
                 Color.White.copy(alpha = 0.28f),
-                s.copy(alpha = 0.80f)
+                s.copy(alpha = 0.85f)
             )
         ),
         softGlowBrush = Brush.horizontalGradient(
             listOf(
                 p.copy(alpha = 0.24f),
                 s.copy(alpha = 0.20f)
+            )
+        ),
+        ambientBgBrush = Brush.verticalGradient(
+            listOf(
+                p.copy(alpha = 0.14f),
+                Color(0xFF050812),
+                s.copy(alpha = 0.12f)
             )
         )
     )
@@ -145,16 +153,16 @@ fun VortexTheme(
         parseHexColor(gradientTheme.secondaryHex, Color(0xFF9D4EDD))
     }
 
+    val animSpec = tween<Color>(durationMillis = 520, easing = FastOutSlowInEasing)
     val animatedPrimary by animateColorAsState(
         targetValue = targetPrimary,
-        animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
-        label = "animated_primary_theme"
+        animationSpec = animSpec,
+        label = "vortex_primary_accent"
     )
-
     val animatedSecondary by animateColorAsState(
         targetValue = targetSecondary,
-        animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
-        label = "animated_secondary_theme"
+        animationSpec = animSpec,
+        label = "vortex_secondary_accent"
     )
 
     val accents = remember(animatedPrimary, animatedSecondary) {
@@ -165,14 +173,21 @@ fun VortexTheme(
             borderBrush = Brush.linearGradient(
                 listOf(
                     animatedPrimary.copy(alpha = 0.85f),
-                    Color.White.copy(alpha = 0.32f),
+                    Color.White.copy(alpha = 0.30f),
                     animatedSecondary.copy(alpha = 0.85f)
                 )
             ),
             softGlowBrush = Brush.horizontalGradient(
                 listOf(
-                    animatedPrimary.copy(alpha = 0.25f),
-                    animatedSecondary.copy(alpha = 0.22f)
+                    animatedPrimary.copy(alpha = 0.24f),
+                    animatedSecondary.copy(alpha = 0.20f)
+                )
+            ),
+            ambientBgBrush = Brush.verticalGradient(
+                listOf(
+                    animatedPrimary.copy(alpha = 0.14f),
+                    VortexPalette.VoidBg,
+                    animatedSecondary.copy(alpha = 0.12f)
                 )
             )
         )
@@ -182,12 +197,16 @@ fun VortexTheme(
         darkColorScheme(
             primary = animatedPrimary,
             secondary = animatedSecondary,
+            tertiary = animatedPrimary.copy(alpha = 0.85f),
             background = VortexPalette.VoidBg,
             surface = VortexPalette.SurfaceDeep,
-            onPrimary = Color(0xFF04060C),
-            onSecondary = Color(0xFF04060C),
+            surfaceVariant = Color(0xFF141D35),
+            onPrimary = Color(0xFF060A14),
+            onSecondary = Color(0xFFFFFFFF),
             onBackground = VortexPalette.TextPrimary,
-            onSurface = VortexPalette.TextPrimary
+            onSurface = VortexPalette.TextPrimary,
+            onSurfaceVariant = VortexPalette.TextSecondary,
+            outline = animatedPrimary.copy(alpha = 0.45f)
         )
     }
 
