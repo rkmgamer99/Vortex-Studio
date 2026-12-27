@@ -117,7 +117,7 @@ class GeminiClient(
             val result = executeGenerateRequest(
                 apiKey = cleanKey,
                 model = model,
-                instruction = instructionText,
+                promptText = instructionText,
                 timeoutSeconds = timeoutSeconds
             )
 
@@ -132,13 +132,12 @@ class GeminiClient(
                     lastFailure = result.copy(attemptedModels = attempted.toList())
                     onModelFailed(model, result.code, result.message)
 
-                    val canFallback = autoFallbackEnabled && idx < queue.lastIndex
-                    val isRateOrServerLimit = result.code == 429 || result.code == 503 || result.code == 500 || result.isTimeout
-                    if (canFallback && isRateOrServerLimit) {
+                    val canSwitch = autoFallbackEnabled && idx < queue.lastIndex && shouldFallback(result.code, result.isTimeout)
+                    if (canSwitch) {
                         val nextModel = queue[idx + 1]
                         switches++
                         onModelSwitch(model, nextModel, "HTTP ${result.code}: ${result.message}")
-                    } else if (!canFallback) {
+                    } else {
                         return@withContext lastFailure
                     }
                 }
@@ -148,23 +147,27 @@ class GeminiClient(
         lastFailure
     }
 
+    private fun shouldFallback(code: Int, isTimeout: Boolean): Boolean {
+        if (isTimeout) return true
+        return code in listOf(404, 408, 429, 500, 502, 503, 504)
+    }
+
     private fun executeGenerateRequest(
         apiKey: String,
         model: String,
-        instruction: String,
+        promptText: String,
         timeoutSeconds: Long
     ): ApiResult {
-        val client = clientForTimeout(timeoutSeconds)
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
-
         val bodyJson = JSONObject().apply {
             put(
                 "contents",
                 JSONArray().put(
                     JSONObject().apply {
+                        put("role", "user")
                         put(
                             "parts",
-                            JSONArray().put(JSONObject().put("text", instruction))
+                            JSONArray().put(JSONObject().put("text", promptText))
                         )
                     }
                 )
@@ -172,9 +175,8 @@ class GeminiClient(
             put(
                 "generationConfig",
                 JSONObject().apply {
-                    put("temperature", 0.2)
-                    put("maxOutputTokens", 8192)
-                    put("responseMimeType", "application/json")
+                    put("temperature", 0.25)
+                    put("maxOutputTokens", 32768)
                 }
             )
         }
@@ -184,131 +186,140 @@ class GeminiClient(
             .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
+        val client = clientForTimeout(timeoutSeconds)
         val start = System.currentTimeMillis()
-        try {
+        return try {
             client.newCall(request).execute().use { response ->
                 val latency = System.currentTimeMillis() - start
                 val bodyStr = response.body?.string().orEmpty()
+                if (response.isSuccessful) {
+                    val root = JSONObject(bodyStr)
+                    val candidates = root.optJSONArray("candidates")
+                    val text = candidates
+                        ?.optJSONObject(0)
+                        ?.optJSONObject("content")
+                        ?.optJSONArray("parts")
+                        ?.let { parts ->
+                            buildString {
+                                for (i in 0 until parts.length()) {
+                                    val p = parts.optJSONObject(i)?.optString("text").orEmpty()
+                                    if (p.isNotEmpty()) append(p)
+                                }
+                            }
+                        }.orEmpty()
 
-                if (!response.isSuccessful) {
-                    val errorDetail = parseErrorMessage(bodyStr, response.code)
-                    return ApiResult.Failure(
+                    if (text.isBlank()) {
+                        ApiResult.Failure(
+                            code = 502,
+                            message = "Model $model returned an empty response.",
+                            modelAttempted = model
+                        )
+                    } else {
+                        ApiResult.Success(
+                            modelUsed = model,
+                            content = text,
+                            latencyMs = latency
+                        )
+                    }
+                } else {
+                    val errorMsg = try {
+                        JSONObject(bodyStr).optJSONObject("error")?.optString("message")
+                            ?.takeIf { it.isNotBlank() } ?: "HTTP ${response.code}"
+                    } catch (_: Exception) {
+                        "HTTP ${response.code}"
+                    }
+                    ApiResult.Failure(
                         code = response.code,
-                        message = errorDetail,
-                        modelAttempted = model,
-                        isTimeout = false
-                    )
-                }
-
-                val content = extractTextFromGeminiResponse(bodyStr)
-                if (content.isBlank()) {
-                    return ApiResult.Failure(
-                        code = 204,
-                        message = "Gemini returned an empty text payload",
+                        message = errorMsg,
                         modelAttempted = model
                     )
                 }
-
-                return ApiResult.Success(
-                    modelUsed = model,
-                    content = content,
-                    latencyMs = latency
-                )
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (ste: SocketTimeoutException) {
-            return ApiResult.Failure(
+            ApiResult.Failure(
                 code = 408,
-                message = "Request timed out after ${timeoutSeconds}s: ${ste.message ?: "SocketTimeout"}",
+                message = "Timed out after ${timeoutSeconds}s waiting for $model",
                 modelAttempted = model,
                 isTimeout = true
             )
         } catch (iio: InterruptedIOException) {
-            return ApiResult.Failure(
+            ApiResult.Failure(
                 code = 408,
-                message = "Request interrupted / timed out: ${iio.message}",
+                message = iio.message ?: "Request interrupted/timed out for $model",
                 modelAttempted = model,
                 isTimeout = true
             )
-        } catch (ioe: IOException) {
-            return ApiResult.Failure(
+        } catch (io: IOException) {
+            ApiResult.Failure(
                 code = 0,
-                message = ioe.message ?: "Network I/O error",
+                message = io.message ?: "Network I/O error calling $model",
                 modelAttempted = model
             )
         } catch (e: Exception) {
-            return ApiResult.Failure(
-                code = -1,
-                message = e.message ?: "Unexpected error",
+            ApiResult.Failure(
+                code = 0,
+                message = e.message ?: "Unexpected error calling $model",
                 modelAttempted = model
             )
         }
     }
 
-    private fun parseErrorMessage(body: String, code: Int): String {
-        return try {
-            val json = JSONObject(body)
-            val err = json.optJSONObject("error")
-            err?.optString("message")?.takeIf { it.isNotBlank() } ?: "HTTP $code error"
-        } catch (_: Exception) {
-            if (body.isNotBlank()) body.take(200) else "HTTP $code error"
-        }
-    }
-
-    private fun extractTextFromGeminiResponse(body: String): String {
-        return try {
-            val root = JSONObject(body)
-            val candidates = root.optJSONArray("candidates") ?: return ""
-            if (candidates.length() == 0) return ""
-            val first = candidates.getJSONObject(0)
-            val content = first.optJSONObject("content") ?: return ""
-            val parts = content.optJSONArray("parts") ?: return ""
-            val sb = StringBuilder()
-            for (i in 0 until parts.length()) {
-                val part = parts.getJSONObject(i)
-                sb.append(part.optString("text", ""))
+    private fun buildTargetSection(mode: BuildMode, config: WorkspaceBuildConfig): String {
+        val toolchain = MinecraftJavaMapper.resolveToolchain(
+            minecraftVersion = config.minecraftVersion,
+            javaRuntime = config.selectedJavaRuntime,
+            universalMode = config.universalMode
+        )
+        return when (mode) {
+            BuildMode.PLUGIN -> if (config.universalMode) {
+                "Target: Minecraft Plugin (${config.pluginPlatform.label}) | UNIVERSAL MODE (All Versions 1.16.5 – 26.x) | CI JDK ${toolchain.javaVersion} (--release ${toolchain.bytecodeTarget}) | Gradle ${toolchain.gradleVersion}"
+            } else {
+                "Target: Minecraft Plugin (${config.pluginPlatform.label}) | MC ${config.minecraftVersion} | ${toolchain.javaRuntime.label} | Gradle ${toolchain.gradleVersion}"
             }
-            sb.toString()
-        } catch (_: Exception) {
-            ""
+            BuildMode.MOD -> if (config.universalMode) {
+                "Target: Minecraft Mod (${config.modLoader.label}) | UNIVERSAL MODE (All Versions 1.16.5 – 26.x) | CI JDK ${toolchain.javaVersion} (--release ${toolchain.bytecodeTarget}) | Gradle ${toolchain.gradleVersion}"
+            } else {
+                "Target: Minecraft Mod (${config.modLoader.label}) | MC ${config.minecraftVersion} | ${toolchain.javaRuntime.label} | Gradle ${toolchain.gradleVersion}"
+            }
+            BuildMode.GODOT_GAME -> {
+                val realism = config.godotRealismPresets.joinToString(", ") { it.label }.ifBlank { "Standard" }
+                "Target: Godot 4 3D Game | Preset: ${config.godotGamePreset.label} | Graphics: ${config.godotGraphicsTier.label} | FX: $realism"
+            }
+            BuildMode.SCRIPT -> "Target: Script Automation (${config.scriptRuntime.label})"
+            BuildMode.ANDROID_APP -> "Target: Android App (Kotlin / Jetpack Compose)"
+            BuildMode.MY_EDITION -> "Target: My Edition (Custom Minecraft Java Launcher APK)"
         }
     }
 
     private fun buildArchitectPrompt(
         mode: BuildMode,
         repoName: String,
-        prompt: String,
-        config: WorkspaceBuildConfig
+        userPrompt: String,
+        workspaceConfig: WorkspaceBuildConfig
     ): String {
-        val toolchain = MinecraftJavaMapper.resolveToolchain(config.minecraftVersion)
-        val signingDirective = ProjectTemplateGenerator.buildSigningPromptDirective(mode, repoName, config)
+        val signingAndCi = ProjectTemplateGenerator.buildSigningPromptDirective(mode, repoName, workspaceConfig)
+        val targetLine = buildTargetSection(mode, workspaceConfig)
         return """
-            You are MinxForge AI Engine in Vortex Studio.
-            Create a PRODUCTION-READY, FULLY COMPILABLE project repository in JSON format.
-            
-            PROJECT SPECIFICATIONS:
-            - Name: $repoName
-            - Target Mode: ${mode.label} (${mode.targetTag})
-            - User Prompt: $prompt
-            - Minecraft Version: ${config.minecraftVersion} (Java ${toolchain.javaVersion}, Gradle ${toolchain.gradleVersion})
-            - Plugin Platform: ${config.pluginPlatform.label}
-            - Mod Loader: ${config.modLoader.label}
-            - Script Runtime: ${config.scriptRuntime.label}
-            - Godot Preset: ${config.godotPreset.label}
-            - Godot Graphics Tier: ${config.godotGraphicsTier.label}
-            
-            SIGNING & CI REQUIREMENTS:
-            $signingDirective
-            
-            OUTPUT FORMAT REQUIREMENTS:
-            Return ONLY a valid JSON object matching this schema, no extra markdown or backticks:
+            You are Vortex Studio's senior principal software engineer.
+            Generate a COMPLETE, production-ready, compilable repository named "$repoName".
+
+            $targetLine
+
+            USER REQUEST:
+            $userPrompt
+
+            $signingAndCi
+
+            STRICT OUTPUT FORMAT:
+            Return ONLY a valid JSON object matching this exact schema (no markdown commentary outside JSON):
             {
-              "summary": "Concise architectural summary of files created",
+              "summary": "Concise summary of architecture and included files",
               "files": [
                 {
                   "path": "relative/path/to/file",
-                  "content": "complete valid file content without truncations"
+                  "content": "complete file content"
                 }
               ]
             }
@@ -318,32 +329,35 @@ class GeminiClient(
     private fun buildAutoFixPrompt(
         mode: BuildMode,
         repoName: String,
-        originalPrompt: String,
+        userPrompt: String,
         errorContext: String,
-        config: WorkspaceBuildConfig
+        workspaceConfig: WorkspaceBuildConfig
     ): String {
-        val signingDirective = ProjectTemplateGenerator.buildSigningPromptDirective(mode, repoName, config)
+        val signingAndCi = ProjectTemplateGenerator.buildSigningPromptDirective(mode, repoName, workspaceConfig)
+        val targetLine = buildTargetSection(mode, workspaceConfig)
         return """
-            You are MinxForge AI Engine in Vortex Studio Auto-Fix Mode.
-            Analyze and repair the build failure for repository: $repoName (${mode.label}).
-            
-            ORIGINAL PROMPT:
-            $originalPrompt
-            
-            ERROR LOG / FAILURE DIAGNOSTIC:
+            You are Vortex Studio's automated build recovery engineer.
+            Fix the failing build for repository "$repoName".
+
+            $targetLine
+
+            ORIGINAL PROJECT REQUEST:
+            $userPrompt
+
+            BUILD ERROR CONTEXT:
             $errorContext
-            
-            MANDATORY CI DIRECTIVE:
-            $signingDirective
-            
-            OUTPUT FORMAT REQUIREMENTS:
-            Return ONLY a valid JSON object matching this schema, no extra text:
+
+            $signingAndCi
+
+            Return the COMPLETE fixed files needed to make CI pass cleanly.
+            STRICT OUTPUT FORMAT:
+            Return ONLY a valid JSON object:
             {
-              "summary": "Summary of fixes applied",
+              "summary": "Root cause and fix summary",
               "files": [
                 {
-                  "path": "relative/path/to/fixed/file",
-                  "content": "complete repaired file content"
+                  "path": "relative/path/to/file",
+                  "content": "complete fixed file content"
                 }
               ]
             }
