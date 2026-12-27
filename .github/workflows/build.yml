@@ -36,6 +36,8 @@ jobs:
         with:
           path: .ci-signing/vortex-persistent.keystore
           key: vortex-studio-persistent-keystore-v1
+          restore-keys: |
+            vortex-studio-persistent-keystore-
 
       - name: Configure Persistent Signing Keystore
         env:
@@ -47,10 +49,13 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 --decode > "$GITHUB_WORKSPACE/release.keystore"
             test -s "$GITHUB_WORKSPACE/release.keystore"
+            RESOLVED_STORE_PASS="${KEYSTORE_PASSWORD:-vortexstudio2025}"
+            RESOLVED_KEY_ALIAS="${KEY_ALIAS:-vortexstudio}"
+            RESOLVED_KEY_PASS="${KEY_PASSWORD:-$RESOLVED_STORE_PASS}"
             echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/release.keystore" >> "$GITHUB_ENV"
-            echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$RESOLVED_STORE_PASS" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=$RESOLVED_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$RESOLVED_KEY_PASS" >> "$GITHUB_ENV"
             echo "Using fixed secret signing keystore for seamless in-place APK updates."
           else
             mkdir -p "$GITHUB_WORKSPACE/.ci-signing"
@@ -117,13 +122,12 @@ jobs:
         run: |
           TAG="v1.0.${{ github.run_number }}"
           SHA256=$(awk '{print $1}' VortexStudio.apk.sha256)
-          NOTES="Automated signed build #${{ github.run_number }} for com.vortexstudio.ai\n\n- Persistent keystore enabled for seamless in-place updates\n- SHA-256: \`${SHA256}\`\n- Commit: ${{ github.sha }}"
+          NOTES="Automated signed build #${{ github.run_number }} (com.vortexstudio.ai). Persistent keystore signing enabled for seamless updates without uninstalling. SHA-256: $SHA256"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" VortexStudio.apk VortexStudio.apk.sha256 --clobber
-            gh release edit "$TAG" --title "Vortex Studio ${TAG}" --notes "$NOTES" --latest
           else
             gh release create "$TAG" VortexStudio.apk VortexStudio.apk.sha256 \
-              --title "Vortex Studio ${TAG}" \
+              --title "Vortex Studio $TAG" \
               --notes "$NOTES" \
               --latest
           fi
