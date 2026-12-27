@@ -113,6 +113,130 @@ enum class ScriptRuntime(val label: String, val fileExt: String) {
     JAVASCRIPT("JavaScript", "js")
 }
 
+enum class JavaRuntime(
+    val version: String,
+    val label: String,
+    val gradleVersion: String,
+    val rangeLabel: String,
+    val minecraftVersions: List<String>
+) {
+    JAVA_17(
+        version = "17",
+        label = "Java 17",
+        gradleVersion = "8.8",
+        rangeLabel = "1.16.5 – 1.20.4",
+        minecraftVersions = listOf(
+            "1.20.4",
+            "1.20.1",
+            "1.19.4",
+            "1.18.2",
+            "1.17.1",
+            "1.16.5"
+        )
+    ),
+    JAVA_21(
+        version = "21",
+        label = "Java 21",
+        gradleVersion = "8.10.2",
+        rangeLabel = "1.20.5 – 1.21.11",
+        minecraftVersions = listOf(
+            "1.21.11",
+            "1.21.10",
+            "1.21.9",
+            "1.21.8",
+            "1.21.7",
+            "1.21.6",
+            "1.21.5",
+            "1.21.4",
+            "1.21.3",
+            "1.21.2",
+            "1.21.1",
+            "1.21",
+            "1.20.6",
+            "1.20.5"
+        )
+    ),
+    JAVA_25(
+        version = "25",
+        label = "Java 25",
+        gradleVersion = "9.1.0",
+        rangeLabel = "26.1 – 26.3",
+        minecraftVersions = listOf(
+            "26.3",
+            "26.2",
+            "26.1.2",
+            "26.1"
+        )
+    );
+
+    companion object {
+        fun fromPersistedName(name: String?): JavaRuntime? {
+            if (name.isNullOrBlank()) return null
+            return entries.firstOrNull { it.name == name || it.version == name }
+        }
+    }
+}
+
+@Immutable
+data class MinecraftToolchain(
+    val javaVersion: String,
+    val gradleVersion: String,
+    val compatibilityNote: String,
+    val javaRuntime: JavaRuntime,
+    val isUniversal: Boolean = false,
+    val bytecodeTarget: String = javaVersion
+)
+
+object MinecraftJavaMapper {
+    val javaRuntimes: List<JavaRuntime> = JavaRuntime.entries
+
+    val supportedVersions: List<String> = JavaRuntime.entries.flatMap { it.minecraftVersions }
+
+    fun versionsForJava(runtime: JavaRuntime): List<String> = runtime.minecraftVersions
+
+    fun javaRuntimeForVersion(version: String): JavaRuntime {
+        val clean = version.trim()
+        return JavaRuntime.entries.firstOrNull { clean in it.minecraftVersions }
+            ?: when {
+                clean.startsWith("26.") -> JavaRuntime.JAVA_25
+                clean.startsWith("1.21") || clean == "1.20.6" || clean == "1.20.5" -> JavaRuntime.JAVA_21
+                else -> JavaRuntime.JAVA_17
+            }
+    }
+
+    fun coerceVersionForJava(runtime: JavaRuntime, candidateVersion: String): String {
+        val clean = candidateVersion.trim()
+        return if (clean in runtime.minecraftVersions) clean else runtime.minecraftVersions.first()
+    }
+
+    fun resolveToolchain(
+        minecraftVersion: String,
+        javaRuntime: JavaRuntime? = null,
+        universalMode: Boolean = false
+    ): MinecraftToolchain {
+        if (universalMode) {
+            return MinecraftToolchain(
+                javaVersion = "21",
+                gradleVersion = "8.10.2",
+                compatibilityNote = "Universal Mode: multi-version compatible (1.16.5 – 26.x) with Java 17 bytecode baseline compiled on JDK 21",
+                javaRuntime = JavaRuntime.JAVA_21,
+                isUniversal = true,
+                bytecodeTarget = "17"
+            )
+        }
+        val runtime = javaRuntime ?: javaRuntimeForVersion(minecraftVersion)
+        val resolvedVersion = coerceVersionForJava(runtime, minecraftVersion)
+        return MinecraftToolchain(
+            javaVersion = runtime.version,
+            gradleVersion = runtime.gradleVersion,
+            compatibilityNote = "${runtime.label} + Gradle ${runtime.gradleVersion} for Minecraft $resolvedVersion",
+            javaRuntime = runtime,
+            isUniversal = false,
+            bytecodeTarget = runtime.version
+        )
+    }
+}
+
 enum class GodotGamePreset(
     val label: String,
     val starterPrompt: String
@@ -123,66 +247,44 @@ enum class GodotGamePreset(
     ),
     OPEN_WORLD_SURVIVAL(
         label = "Open-World Survival",
-        starterPrompt = "Build a 3D Open-World Survival game in Godot 4 featuring procedural heightmap terrain chunks, inventory management, resource gathering, health/hunger HUD bars, day/night lighting cycle, and on-screen dual virtual joysticks."
+        starterPrompt = "Build a 3D Open-World Survival game in Godot 4 featuring procedural heightmap terrain, stylized pine trees and rocks, day/night sun cycle, player stamina/hunger/health HUD, resource gathering with inventory slots, campfire crafting, and mobile virtual joystick + action buttons."
     ),
-    SCI_FI_FPS(
-        label = "Sci-Fi FPS",
-        starterPrompt = "Build a high-octane 3D Sci-Fi FPS arena in Godot 4 with laser blaster projectile mechanics, particle sparks, procedural maze corridors, wave-based patrolling enemy drones, score counter, and mobile touch shoot/jump/crouch buttons."
+    FPS_ARENA(
+        label = "FPS Arena",
+        starterPrompt = "Build a fast-paced 3D FPS Arena game in Godot 4 with procedural sci-fi cover layout, smooth dual-stick mobile touch camera and movement controls, raycast blaster with muzzle flash and recoil, wave-based offline enemy bots, wave/score/health HUD, and hit markers."
     ),
-    ENDLESS_RUNNER(
-        label = "Endless Runner",
-        starterPrompt = "Build an endless 3D Runner in Godot 4 with dynamic curving tile spawner, coin pick-ups with magnet power-ups, obstacle dodges, high score tracker, swipe gesture controls, and smooth cartoon shaders."
-    ),
-    VOXEL_SANDBOX(
-        label = "Voxel Sandbox",
-        starterPrompt = "Build an interactive 3D Voxel Sandbox in Godot 4 with custom procedural chunk generation, block placement and breaking rays, crosshair UI, day/night directional sky, and virtual movement sticks."
+    PLATFORMER_3D(
+        label = "3D Platformer",
+        starterPrompt = "Build a colorful 3D Platformer in Godot 4 with coyote time, double jump, moving floating islands, collectible energy gems, checkpoint beacons, rotating hazards, mobile touch joystick + jump button, and stage timer HUD."
     )
 }
 
-enum class GodotGraphicsTier(val label: String, val rendererName: String, val description: String) {
-    MOBILE_GL_COMPATIBLE("GL Compatible", "gl_compatibility", "Fastest 60 FPS on any Android device"),
-    MOBILE_VULKAN("Mobile Vulkan", "mobile", "Balanced SDFGI, clustered lighting, and modern shadows"),
-    FORWARD_PLUS_ULTRA("Forward+ High", "forward_plus", "High-end desktop/flagship shaders, SSR, and volumetric fog")
+enum class GodotGraphicsTier(
+    val label: String,
+    val detail: String
+) {
+    MOBILE_LOW("Mobile Low", "60 FPS safe • baked lighting"),
+    BALANCED("Balanced", "Crisp PBR • dynamic sun"),
+    ULTRA("Ultra", "HDR • shadows • post-FX")
 }
 
-enum class GodotRealismPreset(val label: String, val description: String) {
-    OFFLINE_AI_BOTS("Offline AI Bots", "NavigationAgent3D offline state-machine patrol and chase AI"),
-    PROCEDURAL_TERRAIN("Procedural Terrain", "Dynamic FastNoiseLite heightmaps and surface biomes"),
-    REALISTIC_LIGHTING("Physical Sky / Sun", "Atmospheric scattering, directional shadows, and SSAO"),
-    PBR_MATERIALS("PBR Shaders", "Roughness, metallic, normal bump maps, and particle emitters"),
-    ARCADE_PHYSICS("Custom Physics", "Tuned rigid body inertia, drifting curves, and raycast suspension")
+enum class GodotRealismPreset(val label: String) {
+    DYNAMIC_LIGHTING("Dynamic Lighting"),
+    PBR_MATERIALS("PBR Materials"),
+    VOLUMETRIC_FOG("Fog / Atmosphere"),
+    SOFT_SHADOWS("Soft Shadows"),
+    POST_PROCESSING("Bloom / ACES"),
+    PARTICLE_FX("Particle FX")
 }
 
-enum class BuildStatus {
-    IDLE,
-    BUILDING,
-    SUCCESS,
-    FAILED
-}
-
-enum class LogLevel {
-    INFO,
-    BUILD,
-    API,
-    SUCCESS,
-    WARN,
-    ERROR
-}
-
-enum class LogFilter(val label: String, val level: LogLevel?) {
-    ALL("All", null),
-    INFO("Info", LogLevel.INFO),
-    BUILD("Build", LogLevel.BUILD),
-    API("AI/API", LogLevel.API),
-    SUCCESS("Success", LogLevel.SUCCESS),
-    WARNING("Warning", LogLevel.WARN),
-    ERROR("Error", LogLevel.ERROR)
-}
-
-enum class TimeoutMode(val label: String, val multiplier: Float) {
-    STANDARD("Standard (1.0x)", 1.0f),
-    EXTENDED("Extended (1.5x)", 1.5f),
-    RELAXED("Relaxed (2.0x)", 2.0f)
+enum class TimeoutMode(
+    val label: String,
+    val shortLabel: String,
+    val seconds: Long
+) {
+    STANDARD("Standard (10m)", "10m", 600L),
+    EXTENDED("Extended (20m)", "20m", 1200L),
+    LAUNCHER("Launcher (30m)", "30m", 1800L)
 }
 
 @Immutable
@@ -192,7 +294,7 @@ data class GradientThemeConfig(
 )
 
 @Immutable
-data class PresetTheme(
+data class ThemePreset(
     val name: String,
     val primaryHex: String,
     val secondaryHex: String
@@ -202,37 +304,75 @@ data class PresetTheme(
 data class WorkspaceBuildConfig(
     val pluginPlatform: PluginPlatform = PluginPlatform.PAPER,
     val modLoader: ModLoader = ModLoader.FABRIC,
+    val selectedJavaRuntime: JavaRuntime = JavaRuntime.JAVA_21,
     val minecraftVersion: String = "1.21.4",
+    val universalMode: Boolean = false,
     val scriptRuntime: ScriptRuntime = ScriptRuntime.PYTHON,
-    val godotPreset: GodotGamePreset = GodotGamePreset.CAR_RACING,
-    val godotGraphicsTier: GodotGraphicsTier = GodotGraphicsTier.MOBILE_GL_COMPATIBLE,
+    val godotGamePreset: GodotGamePreset = GodotGamePreset.CAR_RACING,
+    val godotGraphicsTier: GodotGraphicsTier = GodotGraphicsTier.BALANCED,
     val godotRealismPresets: Set<GodotRealismPreset> = setOf(
-        GodotRealismPreset.OFFLINE_AI_BOTS,
-        GodotRealismPreset.PROCEDURAL_TERRAIN
+        GodotRealismPreset.DYNAMIC_LIGHTING,
+        GodotRealismPreset.PBR_MATERIALS,
+        GodotRealismPreset.SOFT_SHADOWS
     )
 )
+
+enum class BuildStatus(val label: String) {
+    QUEUED("Queued"),
+    GENERATING("Generating"),
+    PUSHING("Pushing"),
+    BUILDING("CI Building"),
+    SUCCESS("Success"),
+    FAILED("Failed")
+}
 
 @Immutable
 data class VortexProject(
     val id: String,
+    val name: String,
     val repoName: String,
-    val prompt: String,
+    val repoFullName: String = "",
     val mode: BuildMode,
-    val status: BuildStatus,
-    val createdAt: Long,
-    val filesCount: Int = 0,
-    val githubUrl: String = "",
-    val runId: Long? = null,
-    val releaseTag: String? = null,
-    val apkDownloadedPath: String? = null,
-    val workspaceConfig: WorkspaceBuildConfig = WorkspaceBuildConfig()
+    val prompt: String,
+    val status: BuildStatus = BuildStatus.QUEUED,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val modelUsed: String = "",
+    val targetSummary: String = "",
+    val htmlUrl: String = "",
+    val workflowRunId: Long? = null,
+    val workflowUrl: String = "",
+    val releaseTag: String = "",
+    val errorSummary: String = "",
+    val filesCommitted: Int = 0,
+    val fallbackSwitches: Int = 0
 )
+
+enum class LogLevel(val badge: String) {
+    OK("OK"),
+    INFO("INFO"),
+    API("API"),
+    WARN("WARN"),
+    ERR("ERR"),
+    BUILD("BUILD")
+}
+
+enum class LogFilter(val label: String, val level: LogLevel?) {
+    ALL("All", null),
+    OK("OK", LogLevel.OK),
+    INFO("Info", LogLevel.INFO),
+    API("API", LogLevel.API),
+    WARN("Warn", LogLevel.WARN),
+    ERR("Err", LogLevel.ERR),
+    BUILD("Build", LogLevel.BUILD)
+}
 
 @Immutable
 data class LogEntry(
     val id: Long,
     val timestamp: String,
     val level: LogLevel,
+    val tag: String,
     val message: String,
     val projectId: String? = null
 )
@@ -240,119 +380,78 @@ data class LogEntry(
 @Immutable
 data class CredentialTestResult(
     val ok: Boolean,
+    val statusCode: Int,
     val message: String,
-    val latencyMs: Long = 0L,
-    val details: String = ""
+    val latencyMs: Long,
+    val githubLogin: String? = null,
+    val testedAtMs: Long = System.currentTimeMillis()
 )
 
 @Immutable
 data class ApkDownloadState(
     val isDownloading: Boolean = false,
-    val currentRepo: String? = null,
+    val projectId: String? = null,
+    val repoName: String = "",
+    val fileName: String = "",
     val bytesDownloaded: Long = 0L,
     val totalBytes: Long = -1L,
-    val progressRatio: Float = 0f,
-    val message: String = "",
-    val isError: Boolean = false,
-    val errorDetails: String? = null
+    val attempt: Int = 1,
+    val maxAttempts: Int = 4,
+    val isResuming: Boolean = false,
+    val statusMessage: String = "",
+    val errorMessage: String? = null,
+    val completedFile: String? = null,
+    val releaseTag: String? = null
 )
 
-object MinecraftJavaMapper {
-    data class ToolchainInfo(
-        val javaVersion: Int,
-        val gradleVersion: String,
-        val compatibilityNote: String
-    )
-
-    val supportedVersions = listOf(
-        "1.21.4", "1.21.1", "1.21",
-        "1.20.6", "1.20.4", "1.20.1",
-        "1.19.4", "1.19.2",
-        "1.18.2",
-        "1.16.5",
-        "1.12.2",
-        "1.8.8"
-    )
-
-    fun resolveToolchain(version: String): ToolchainInfo {
-        val v = version.trim()
-        return when {
-            v.startsWith("1.21") || v.startsWith("1.20.6") || v.startsWith("1.20.5") ->
-                ToolchainInfo(21, "8.9", "Requires Java 21 LTS toolchain")
-            v.startsWith("1.20") || v.startsWith("1.19") || v.startsWith("1.18") ->
-                ToolchainInfo(17, "8.5", "Requires Java 17 LTS toolchain")
-            v.startsWith("1.17") ->
-                ToolchainInfo(16, "7.3", "Requires Java 16 toolchain")
-            else ->
-                ToolchainInfo(8, "6.9", "Legacy Minecraft Java 8 toolchain")
-        }
-    }
-}
-
 object VortexDefaults {
-    val availableModels: List<String> = listOf(
-        "gemini-4-neon",
-        "gemini-4-hydrogen",
-        "gemini-3.8-flash",
-        "gemini-3.5-pro",
-        "gemini-3.5-flash-lite",
-        "gemini-4-helium",
-        "gemini-3.1-pro-preview",
-        "gemini-2.5-pro",
-        "gemini-2.5-flash"
-    )
-
-    val presetThemes: List<PresetTheme> = listOf(
-        PresetTheme("Cyber Cyan", "#00D4FF", "#9D4EDD"),
-        PresetTheme("Emerald Matrix", "#10B981", "#06B6D4"),
-        PresetTheme("Solar Ember", "#F59E0B", "#EF4444"),
-        PresetTheme("Neon Rose", "#EC4899", "#8B5CF6"),
-        PresetTheme("Void Purple", "#8B5CF6", "#3B82F6")
-    )
-
     const val STANDARD_TIMEOUT_SECONDS = 600L
     const val LAUNCHER_TIMEOUT_SECONDS = 1800L
 
-    fun isValidHex(hex: String?): Boolean {
-        if (hex.isNullOrBlank()) return false
-        val cleaned = hex.trim().removePrefix("#")
-        return (cleaned.length == 6 || cleaned.length == 8) && cleaned.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }
-    }
+    val availableModels: List<String> = listOf(
+        "gemini-2.5-flash",
+        "gemini-2.5-pro",
+        "gemini-2.0-flash",
+        "gemini-2.0-flash-lite",
+        "gemini-1.5-pro",
+        "gemini-1.5-flash"
+    )
 
-    fun normalizeHex(hex: String): String {
-        val clean = hex.trim().removePrefix("#").uppercase()
-        return "#$clean"
-    }
+    val themePresets: List<ThemePreset> = listOf(
+        ThemePreset("Cyber Cyan", "#00D4FF", "#9D4EDD"),
+        ThemePreset("Emerald Matrix", "#10B981", "#06B6D4"),
+        ThemePreset("Solar Flare", "#F97316", "#EC4899"),
+        ThemePreset("Plasma Violet", "#8B5CF6", "#3B82F6"),
+        ThemePreset("Crimson Pulse", "#EF4444", "#F59E0B"),
+        ThemePreset("Arctic Ice", "#38BDF8", "#818CF8")
+    )
 
-    fun sanitizeModel(model: String?): String {
-        if (model.isNullOrBlank()) return availableModels.first()
-        val trimmed = model.trim()
-        return if (trimmed in availableModels) trimmed else availableModels.first()
+    fun sanitizeModel(candidate: String?): String {
+        val clean = candidate?.trim().orEmpty()
+        return if (clean in availableModels) clean else availableModels.first()
     }
 
     fun sanitizeModelOrder(order: List<String>): List<String> {
-        val result = mutableListOf<String>()
-        order.forEach { m ->
-            val s = m.trim()
-            if (s in availableModels && !result.contains(s)) {
-                result.add(s)
-            }
+        val valid = order.map { it.trim() }.filter { it in availableModels }.distinct().toMutableList()
+        availableModels.forEach { model ->
+            if (model !in valid) valid.add(model)
         }
-        availableModels.forEach { m ->
-            if (!result.contains(m)) {
-                result.add(m)
-            }
-        }
-        return result
+        return valid
     }
 
-    fun buildFallbackOrder(startingModel: String, priorityList: List<String>): List<String> {
-        val sanitizedStart = sanitizeModel(startingModel)
-        val list = sanitizeModelOrder(priorityList)
-        val ordered = mutableListOf(sanitizedStart)
-        list.forEach { m ->
-            if (m != sanitizedStart) ordered.add(m)
-        }
-        return ordered
+    fun buildFallbackOrder(startingModel: String, priorityOrder: List<String>): List<String> {
+        val start = sanitizeModel(startingModel)
+        val cleanOrder = sanitizeModelOrder(priorityOrder)
+        return listOf(start) + cleanOrder.filter { it != start }
+    }
+
+    fun isValidHex(raw: String): Boolean {
+        val clean = raw.trim().removePrefix("#")
+        return clean.matches(Regex("^[0-9A-Fa-f]{6}$|^[0-9A-Fa-f]{8}$"))
+    }
+
+    fun normalizeHex(raw: String): String {
+        val clean = raw.trim().removePrefix("#").uppercase()
+        return "#$clean"
     }
 }
