@@ -21,17 +21,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
@@ -40,6 +46,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -61,14 +68,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vortexstudio.ai.model.ApkDownloadState
 import com.vortexstudio.ai.model.BuildMode
 import com.vortexstudio.ai.model.BuildStatus
 import com.vortexstudio.ai.model.VortexProject
 import com.vortexstudio.ai.state.VortexUiState
 import com.vortexstudio.ai.ui.components.GlassCard
+import com.vortexstudio.ai.ui.components.GlassPillButton
 import com.vortexstudio.ai.ui.components.StatusBadge
 import com.vortexstudio.ai.ui.theme.LocalVortexAccents
 import com.vortexstudio.ai.ui.theme.VortexPalette
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -80,6 +90,14 @@ fun ProjectsScreen(
     onOpenInBuild: (VortexProject) -> Unit,
     onRebuildProject: (VortexProject) -> Unit,
     onDeleteProject: (String) -> Unit,
+    onDownloadApk: (VortexProject, Boolean) -> Unit,
+    onPauseDownload: () -> Unit,
+    onDismissDownload: () -> Unit,
+    onInstallApk: (File) -> Unit,
+    getCachedApk: (String) -> File?,
+    getPartialBytes: (String) -> Long,
+    resolveFullRepo: (VortexProject) -> String,
+    formatBytes: (Long) -> String,
     onNotify: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -106,16 +124,12 @@ fun ProjectsScreen(
                         imageVector = Icons.Rounded.Folder,
                         contentDescription = null,
                         tint = accents.primary,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(38.dp)
                     )
+                    Text("No projects yet", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "No Projects Yet",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = "Create and launch your first autonomous build from the Build tab.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VortexPalette.TextSecondary
+                        "Create a project in the Build tab to generate code, persistent keystore CI, and signed releases.",
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
@@ -128,77 +142,235 @@ fun ProjectsScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item(key = "projects_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Workspace Projects",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                StatusBadge(
-                    text = "${state.projects.size} TOTAL",
-                    color = accents.primary
+        if (state.apkDownloadState.isVisible) {
+            item(key = "apk_download_card") {
+                ApkDownloadProgressCard(
+                    dl = state.apkDownloadState,
+                    projects = state.projects,
+                    onPause = onPauseDownload,
+                    onRetry = { project, reset -> onDownloadApk(project, reset) },
+                    onInstall = onInstallApk,
+                    onDismiss = onDismissDownload,
+                    formatBytes = formatBytes
                 )
             }
         }
 
         items(items = state.projects, key = { it.id }) { project ->
-            ProjectCard(
-                project = project,
-                formattedDate = dateFormatter.format(Date(project.updatedAt)),
-                onViewLogs = { onViewLogs(project) },
-                onOpenInBuild = { onOpenInBuild(project) },
-                onRebuild = { onRebuildProject(project) },
-                onCopyRepo = {
-                    clipboard.setText(AnnotatedString(project.repoName))
-                    onNotify("Copied ${project.repoName}")
-                },
-                onOpenGitHub = {
-                    val cleanRepo = project.repoName.trim().trim('/')
-                    if (cleanRepo.contains('/')) {
-                        val intent = Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://github.com/$cleanRepo")
-                        )
-                        runCatching { context.startActivity(intent) }
-                            .onFailure { onNotify("Unable to open browser") }
-                    } else {
-                        onNotify("Enter owner/repo format to open on GitHub")
+            val fullRepo = resolveFullRepo(project)
+            val cachedApk = getCachedApk(fullRepo)
+            val partialBytes = getPartialBytes(fullRepo)
+            val modeIcon: ImageVector = when (project.mode) {
+                BuildMode.PLUGIN -> Icons.Rounded.Extension
+                BuildMode.MOD -> Icons.Rounded.Tune
+                BuildMode.ANDROID_APP -> Icons.Rounded.PhoneAndroid
+                BuildMode.GODOT_GAME -> Icons.Rounded.Memory
+                BuildMode.SCRIPT -> Icons.Rounded.Code
+                BuildMode.MY_EDITION -> Icons.Rounded.Tune
+            }
+            val statusColor = when (project.status) {
+                BuildStatus.READY -> VortexPalette.LogOk
+                BuildStatus.BUILDING -> accents.primary
+                BuildStatus.FAILED -> VortexPalette.LogErr
+                BuildStatus.DRAFT -> VortexPalette.TextSecondary
+                BuildStatus.NEEDS_KEY -> VortexPalette.LogWarn
+            }
+            var menuExpanded by remember { mutableStateOf(false) }
+
+            GlassCard(cornerRadius = 18.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = accents.primary.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, accents.primary.copy(alpha = 0.32f))
+                        ) {
+                            Icon(
+                                imageVector = modeIcon,
+                                contentDescription = null,
+                                tint = accents.primary,
+                                modifier = Modifier.padding(8.dp).size(18.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = project.repoName,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${project.mode.label} • ${dateFormatter.format(Date(project.updatedAt))}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     }
-                },
-                onRequestDelete = { deleteCandidate = project }
-            )
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        StatusBadge(text = project.status.label, color = statusColor)
+                        Box {
+                            IconButton(onClick = { menuExpanded = true }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "Project actions",
+                                    tint = VortexPalette.TextPrimary
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                                modifier = Modifier.background(Color(0xFF10172B))
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Download / Resume Latest APK", color = accents.primary, fontWeight = FontWeight.SemiBold) },
+                                    leadingIcon = { Icon(Icons.Rounded.Download, null, tint = accents.primary) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onDownloadApk(project, false)
+                                    }
+                                )
+                                if (partialBytes > 0L) {
+                                    DropdownMenuItem(
+                                        text = { Text("Restart APK Download", color = VortexPalette.LogWarn) },
+                                        leadingIcon = { Icon(Icons.Rounded.Refresh, null, tint = VortexPalette.LogWarn) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onDownloadApk(project, true)
+                                        }
+                                    )
+                                }
+                                if (cachedApk != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Install Cached APK", color = VortexPalette.LogOk) },
+                                        leadingIcon = { Icon(Icons.Rounded.InstallMobile, null, tint = VortexPalette.LogOk) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onInstallApk(cachedApk)
+                                        }
+                                    )
+                                }
+                                if (fullRepo.contains("/")) {
+                                    DropdownMenuItem(
+                                        text = { Text("Open Repo on GitHub", color = VortexPalette.TextPrimary) },
+                                        leadingIcon = { Icon(Icons.Rounded.OpenInNew, null, tint = VortexPalette.TextSecondary) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            openUrl(context, "https://github.com/$fullRepo", onNotify)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Open Releases Page", color = VortexPalette.TextPrimary) },
+                                        leadingIcon = { Icon(Icons.Rounded.OpenInNew, null, tint = VortexPalette.TextSecondary) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            openUrl(context, "https://github.com/$fullRepo/releases", onNotify)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Copy Repo URL", color = VortexPalette.TextPrimary) },
+                                        leadingIcon = { Icon(Icons.Rounded.ContentCopy, null, tint = VortexPalette.TextSecondary) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            clipboard.setText(AnnotatedString("https://github.com/$fullRepo"))
+                                            onNotify("Copied repository URL")
+                                        }
+                                    )
+                                }
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                                DropdownMenuItem(
+                                    text = { Text("View Live Logs", color = VortexPalette.TextPrimary) },
+                                    leadingIcon = { Icon(Icons.Rounded.Terminal, null, tint = VortexPalette.TextSecondary) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onViewLogs(project)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Open in Build", color = VortexPalette.TextPrimary) },
+                                    leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = VortexPalette.TextSecondary) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onOpenInBuild(project)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Rebuild Project", color = VortexPalette.TextPrimary) },
+                                    leadingIcon = { Icon(Icons.Rounded.PlayArrow, null, tint = VortexPalette.TextSecondary) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onRebuildProject(project)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Delete Project", color = VortexPalette.LogErr) },
+                                    leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = VortexPalette.LogErr) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        deleteCandidate = project
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                Text(
+                    text = project.lastSummary.ifBlank { project.prompt },
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatusBadge(text = project.lastModel, color = accents.secondary)
+                    if (project.mode.requiresPersistentKeystore) {
+                        StatusBadge(
+                            text = "Signed CI",
+                            color = VortexPalette.LogOk,
+                            icon = Icons.Rounded.Security
+                        )
+                    }
+                    if (cachedApk != null) {
+                        StatusBadge(
+                            text = "APK Ready",
+                            color = VortexPalette.LogOk,
+                            icon = Icons.Rounded.CheckCircle
+                        )
+                    } else if (partialBytes > 0L) {
+                        StatusBadge(
+                            text = "Resume ${formatBytes(partialBytes)}",
+                            color = VortexPalette.LogWarn
+                        )
+                    }
+                }
+            }
         }
     }
 
-    val targetDelete = deleteCandidate
-    if (targetDelete != null) {
+    deleteCandidate?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteCandidate = null },
-            containerColor = VortexPalette.SurfaceDeep,
-            title = {
-                Text(
-                    text = "Delete Project?",
-                    color = VortexPalette.TextPrimary,
-                    fontWeight = FontWeight.SemiBold
-                )
-            },
-            text = {
-                Text(
-                    text = "Remove ${targetDelete.repoName} from your local workspace?",
-                    color = VortexPalette.TextSecondary
-                )
-            },
+            containerColor = Color(0xFF10172B),
+            title = { Text("Delete ${target.repoName}?", color = VortexPalette.TextPrimary) },
+            text = { Text("This removes the project record from Vortex Studio. Your GitHub repo is untouched.", color = VortexPalette.TextSecondary) },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDeleteProject(targetDelete.id)
-                        deleteCandidate = null
-                    }
-                ) {
+                TextButton(onClick = {
+                    onDeleteProject(target.id)
+                    deleteCandidate = null
+                }) {
                     Text("Delete", color = VortexPalette.LogErr)
                 }
             },
@@ -212,244 +384,108 @@ fun ProjectsScreen(
 }
 
 @Composable
-private fun ProjectCard(
-    project: VortexProject,
-    formattedDate: String,
-    onViewLogs: () -> Unit,
-    onOpenInBuild: () -> Unit,
-    onRebuild: () -> Unit,
-    onCopyRepo: () -> Unit,
-    onOpenGitHub: () -> Unit,
-    onRequestDelete: () -> Unit
+private fun ApkDownloadProgressCard(
+    dl: ApkDownloadState,
+    projects: List<VortexProject>,
+    onPause: () -> Unit,
+    onRetry: (VortexProject, Boolean) -> Unit,
+    onInstall: (File) -> Unit,
+    onDismiss: () -> Unit,
+    formatBytes: (Long) -> String
 ) {
     val accents = LocalVortexAccents.current
-    var menuExpanded by remember { mutableStateOf(false) }
-    val statusColor = statusColorFor(project.status)
+    val project = projects.firstOrNull { it.id == dl.projectId }
 
-    GlassCard(
-        highlighted = project.status == BuildStatus.BUILDING,
-        cornerRadius = 18.dp
-    ) {
+    GlassCard(highlighted = true, cornerRadius = 18.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(accents.primary.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = modeIcon(project.mode),
-                    contentDescription = project.mode.label,
-                    tint = accents.primary,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-
-            Spacer(Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = project.repoName.ifBlank { "untitled-project" },
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "${project.mode.label} • $formattedDate",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = VortexPalette.TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            StatusBadge(
-                text = project.status.label,
-                color = statusColor
-            )
-
-            Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Project actions",
-                        tint = VortexPalette.TextSecondary
-                    )
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    modifier = Modifier.background(VortexPalette.SurfaceDeep)
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Edit in Build", color = VortexPalette.TextPrimary) },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Edit, contentDescription = null, tint = accents.primary)
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onOpenInBuild()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Copy Repo Name", color = VortexPalette.TextPrimary) },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = VortexPalette.TextSecondary)
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onCopyRepo()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Open on GitHub", color = VortexPalette.TextPrimary) },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = VortexPalette.TextSecondary)
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onOpenGitHub()
-                        }
-                    )
-                    HorizontalDivider(color = VortexPalette.GlassBorderSubtle)
-                    DropdownMenuItem(
-                        text = { Text("Delete", color = VortexPalette.LogErr) },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Delete, contentDescription = null, tint = VortexPalette.LogErr)
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onRequestDelete()
-                        }
-                    )
-                }
-            }
-        }
-
-        if (project.prompt.isNotBlank()) {
-            Spacer(Modifier.height(10.dp))
             Text(
-                text = project.prompt,
-                style = MaterialTheme.typography.bodyMedium,
-                color = VortexPalette.TextSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                text = dl.fileName.ifBlank { "APK Download" },
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
+            if (dl.attempt > 0) {
+                StatusBadge(
+                    text = "Try ${dl.attempt}/${dl.maxAttempts}",
+                    color = if (dl.errorMessage != null) VortexPalette.LogWarn else accents.primary
+                )
+            }
         }
 
-        if (project.lastError.isNotBlank()) {
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = dl.statusMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (dl.errorMessage != null) VortexPalette.LogWarn else VortexPalette.TextSecondary
+        )
+
+        if (dl.isDownloading) {
             Spacer(Modifier.height(8.dp))
-            Text(
-                text = "Error: ${project.lastError}",
-                style = MaterialTheme.typography.bodySmall,
-                color = VortexPalette.LogErr,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+            LinearProgressIndicator(
+                progress = { dl.progress },
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                color = accents.primary,
+                trackColor = Color.White.copy(alpha = 0.1f)
             )
-        } else if (project.lastSummary.isNotBlank()) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
-                text = project.lastSummary,
-                style = MaterialTheme.typography.bodySmall,
-                color = VortexPalette.LogOk,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                text = "${formatBytes(dl.bytesDownloaded)} / ${if (dl.totalBytes > 0) formatBytes(dl.totalBytes) else "?"}",
+                fontSize = 11.sp,
+                color = VortexPalette.TextMuted
             )
         }
 
-        Spacer(Modifier.height(12.dp))
-        HorizontalDivider(color = VortexPalette.GlassBorderSubtle)
         Spacer(Modifier.height(10.dp))
-
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ProjectActionChip(
-                label = "Logs",
-                icon = Icons.Rounded.Terminal,
-                tint = accents.primary,
-                onClick = onViewLogs,
-                modifier = Modifier.weight(1f)
-            )
-            ProjectActionChip(
-                label = "Edit",
-                icon = Icons.Rounded.Edit,
-                tint = VortexPalette.TextPrimary,
-                onClick = onOpenInBuild,
-                modifier = Modifier.weight(1f)
-            )
-            ProjectActionChip(
-                label = "Build",
-                icon = Icons.Rounded.PlayArrow,
-                tint = VortexPalette.LogOk,
-                onClick = onRebuild,
-                modifier = Modifier.weight(1f)
+            if (dl.isDownloading) {
+                GlassPillButton(
+                    text = "Pause",
+                    onClick = onPause,
+                    icon = Icons.Rounded.Pause,
+                    tint = VortexPalette.LogWarn
+                )
+            } else if (dl.completedFilePath != null) {
+                GlassPillButton(
+                    text = "Install APK",
+                    onClick = { onInstall(File(dl.completedFilePath)) },
+                    icon = Icons.Rounded.InstallMobile,
+                    tint = VortexPalette.LogOk
+                )
+            } else if (project != null) {
+                GlassPillButton(
+                    text = "Resume / Retry",
+                    onClick = { onRetry(project, false) },
+                    icon = Icons.Rounded.Download,
+                    tint = accents.primary
+                )
+                GlassPillButton(
+                    text = "Restart",
+                    onClick = { onRetry(project, true) },
+                    icon = Icons.Rounded.Refresh,
+                    tint = VortexPalette.LogWarn
+                )
+            }
+            GlassPillButton(
+                text = "Dismiss",
+                onClick = onDismiss,
+                tint = VortexPalette.TextSecondary
             )
         }
     }
 }
 
-@Composable
-private fun ProjectActionChip(
-    label: String,
-    icon: ImageVector,
-    tint: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier
-            .height(34.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
-        color = Color(0x14FFFFFF),
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.30f))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(15.dp)
-            )
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = label,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = tint,
-                maxLines = 1
-            )
-        }
+private fun openUrl(context: android.content.Context, url: String, onNotify: (String) -> Unit) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Exception) {
+        onNotify("Could not open browser")
     }
-}
-
-private fun modeIcon(mode: BuildMode): ImageVector = when (mode) {
-    BuildMode.PLUGIN -> Icons.Rounded.Extension
-    BuildMode.MOD -> Icons.Rounded.Memory
-    BuildMode.APP_GAME -> Icons.Rounded.PhoneAndroid
-    BuildMode.SCRIPT -> Icons.Rounded.Code
-    BuildMode.MY_EDITION -> Icons.Rounded.Tune
-}
-
-private fun statusColorFor(status: BuildStatus): Color = when (status) {
-    BuildStatus.READY -> VortexPalette.LogOk
-    BuildStatus.BUILDING -> VortexPalette.LogBuild
-    BuildStatus.FAILED -> VortexPalette.LogErr
-    BuildStatus.NEEDS_KEY -> VortexPalette.LogWarn
-    BuildStatus.DRAFT -> VortexPalette.TextSecondary
 }
