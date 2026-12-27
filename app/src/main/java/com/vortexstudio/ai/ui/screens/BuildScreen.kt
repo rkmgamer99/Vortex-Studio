@@ -1,22 +1,15 @@
 package com.vortexstudio.ai.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,14 +26,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.RocketLaunch
@@ -63,9 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,7 +64,6 @@ import com.vortexstudio.ai.model.GodotGamePreset
 import com.vortexstudio.ai.model.GodotGraphicsTier
 import com.vortexstudio.ai.model.GodotRealismPreset
 import com.vortexstudio.ai.model.JavaRuntime
-import com.vortexstudio.ai.model.MinecraftJavaMapper
 import com.vortexstudio.ai.model.ModLoader
 import com.vortexstudio.ai.model.PluginPlatform
 import com.vortexstudio.ai.model.ScriptRuntime
@@ -84,10 +71,8 @@ import com.vortexstudio.ai.model.VortexDefaults
 import com.vortexstudio.ai.model.WorkspaceGroup
 import com.vortexstudio.ai.state.VortexUiState
 import com.vortexstudio.ai.ui.components.GlassCard
-import com.vortexstudio.ai.ui.components.GlassPillButton
 import com.vortexstudio.ai.ui.components.VortexGradientButton
 import com.vortexstudio.ai.ui.theme.LocalVortexAccents
-import com.vortexstudio.ai.ui.theme.VortexPalette
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -95,83 +80,60 @@ fun BuildScreen(
     state: VortexUiState,
     onSelectWorkspaceGroup: (WorkspaceGroup) -> Unit,
     onSelectMode: (BuildMode) -> Unit,
-    onSelectPluginPlatform: (PluginPlatform) -> Unit,
-    onSelectModLoader: (ModLoader) -> Unit,
-    onSelectJavaRuntime: (JavaRuntime) -> Unit,
-    onSelectMinecraftVersion: (String) -> Unit,
-    onToggleUniversalMode: () -> Unit,
-    onSelectScriptRuntime: (ScriptRuntime) -> Unit,
-    onSelectGodotPreset: (GodotGamePreset) -> Unit,
-    onSelectGodotGraphicsTier: (GodotGraphicsTier) -> Unit,
-    onToggleGodotRealismPreset: (GodotRealismPreset) -> Unit,
-    onApplyStarterPrompt: () -> Unit,
-    onSelectActiveModel: (String) -> Unit,
-    onToggleFallback: () -> Unit,
-    onRepoNameChange: (String) -> Unit,
-    onPromptChange: (String) -> Unit,
-    onCancelEdit: () -> Unit,
-    onStartBuild: () -> Unit
+    onUpdatePluginPlatform: (PluginPlatform) -> Unit,
+    onUpdateModLoader: (ModLoader) -> Unit,
+    onUpdateScriptRuntime: (ScriptRuntime) -> Unit,
+    onUpdateMinecraftVersion: (String) -> Unit,
+    onUpdateJavaRuntime: (JavaRuntime) -> Unit,
+    onUpdateUniversalMode: (Boolean) -> Unit,
+    onUpdateGodotGamePreset: (GodotGamePreset) -> Unit,
+    onUpdateGodotGraphicsTier: (GodotGraphicsTier) -> Unit,
+    onUpdateGodotRealismPreset: (GodotRealismPreset) -> Unit,
+    onUpdateRepoName: (String) -> Unit,
+    onUpdatePrompt: (String) -> Unit,
+    onSelectModel: (String) -> Unit,
+    onToggleFallback: (Boolean) -> Unit,
+    onStartBuild: () -> Unit,
+    onCancelEdit: () -> Unit
 ) {
     val accents = LocalVortexAccents.current
-    val activeGroup = state.selectedMode.workspaceGroup
-    val activeModel = VortexDefaults.sanitizeModel(state.activeModel)
-    var modelDropdownExpanded by remember { mutableStateOf(false) }
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (modelDropdownExpanded) 180f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "engine_chevron_rot"
+    var engineMenuExpanded by remember { mutableStateOf(false) }
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (engineMenuExpanded) 180f else 0f,
+        animationSpec = tween(180),
+        label = "engine_arrow"
     )
-    val dropdownInteraction = remember { MutableInteractionSource() }
-    val dropdownPressed by dropdownInteraction.collectIsPressedAsState()
-    val dropdownScale by animateFloatAsState(
-        targetValue = if (dropdownPressed) 0.98f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "engine_dropdown_scale"
-    )
+    val orderedModels = remember(state.modelPriorityOrder) {
+        VortexDefaults.sanitizeModelOrder(state.modelPriorityOrder)
+    }
+    val activeSpec = remember(state.activeModel) {
+        VortexDefaults.getModelSpec(state.activeModel)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            AnimatedVisibility(
-                visible = state.editingProjectId != null,
-                enter = fadeIn(tween(220)) + expandVertically(),
-                exit = fadeOut(tween(180)) + shrinkVertically()
-            ) {
-                GlassCard(
-                    highlighted = true,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-                ) {
+        if (state.editingProjectId != null) {
+            item {
+                GlassCard(highlighted = true, contentPadding = PaddingValues(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "EDITING PROJECT",
-                                color = accents.primary,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp
-                            )
-                            Text(
-                                text = state.repoNameInput.ifBlank { "Untitled" },
-                                color = VortexPalette.TextPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        IconButton(onClick = onCancelEdit) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Cancel Edit",
-                                tint = VortexPalette.TextSecondary
-                            )
+                        Text(
+                            text = "Editing project: ${state.repoNameInput}",
+                            color = accents.primary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        IconButton(onClick = onCancelEdit, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Cancel Edit", tint = Color.White)
                         }
                     }
                 }
@@ -181,218 +143,179 @@ fun BuildScreen(
         item {
             GlassCard(highlighted = true) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(accents.softGlowBrush)
-                                .border(1.dp, accents.borderBrush, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Memory,
-                                contentDescription = null,
-                                tint = accents.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Memory,
+                            contentDescription = null,
+                            tint = accents.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = "AI ENGINE",
-                                color = VortexPalette.TextPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.ExtraBold,
+                                text = "OPENROUTER AI ENGINE",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.sp
                             )
                             Text(
-                                text = "Synced with Live terminal status",
-                                color = VortexPalette.TextMuted,
-                                fontSize = 10.5.sp
+                                text = "${orderedModels.size} Free Models · Auto-Fallback ${if (state.fallbackEnabled) "ON" else "OFF"}",
+                                color = Color.White.copy(alpha = 0.62f),
+                                fontSize = 10.sp
                             )
                         }
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(accents.softGlowBrush)
-                            .border(0.8.dp, accents.primary.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = VortexDefaults.modelBadge(activeModel),
-                            color = accents.primary,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.8.sp
+                    Switch(
+                        checked = state.fallbackEnabled,
+                        onCheckedChange = onToggleFallback,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = accents.primary.copy(alpha = 0.7f),
+                            uncheckedThumbColor = Color.White.copy(alpha = 0.7f),
+                            uncheckedTrackColor = Color.White.copy(alpha = 0.14f)
                         )
-                    }
+                    )
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
 
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    val borderColor by animateColorAsState(
-                        targetValue = if (modelDropdownExpanded) accents.primary else Color.White.copy(alpha = 0.16f),
-                        animationSpec = tween(220),
-                        label = "dropdown_border"
-                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .graphicsLayer {
-                                scaleX = dropdownScale
-                                scaleY = dropdownScale
-                            }
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(Color(0xDD10182D), Color(0xCC182341))
-                                )
-                            )
-                            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
-                            .clickable(
-                                interactionSource = dropdownInteraction,
-                                indication = null
-                            ) { modelDropdownExpanded = true }
-                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .border(1.dp, accents.primary.copy(alpha = 0.42f), RoundedCornerShape(12.dp))
+                            .clickable { engineMenuExpanded = true }
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = activeSpec.displayName,
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(accents.primary.copy(alpha = 0.22f))
+                                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = activeSpec.tierTag,
+                                        color = accents.primary,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
                             Text(
-                                text = "Selected Model",
-                                color = VortexPalette.TextMuted,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = activeModel,
-                                color = VortexPalette.TextPrimary,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Bold,
+                                text = activeSpec.role + if (activeSpec.apiModelId != activeSpec.id) " (${activeSpec.apiModelId})" else "",
+                                color = Color.White.copy(alpha = 0.65f),
+                                fontSize = 11.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                         Icon(
                             imageVector = Icons.Rounded.ExpandMore,
-                            contentDescription = "Choose AI Model",
+                            contentDescription = "Choose AI model",
                             tint = accents.primary,
-                            modifier = Modifier
-                                .size(22.dp)
-                                .rotate(chevronRotation)
+                            modifier = Modifier.rotate(arrowRotation)
                         )
                     }
 
                     DropdownMenu(
-                        expanded = modelDropdownExpanded,
-                        onDismissRequest = { modelDropdownExpanded = false },
+                        expanded = engineMenuExpanded,
+                        onDismissRequest = { engineMenuExpanded = false },
                         modifier = Modifier
-                            .fillMaxWidth(0.84f)
-                            .background(Color(0xF50E162B))
-                            .border(1.dp, accents.borderBrush, RoundedCornerShape(12.dp))
+                            .fillMaxWidth(0.86f)
+                            .heightIn(max = 360.dp)
+                            .background(Color(0xFF121A2E))
                     ) {
-                        VortexDefaults.availableModels.forEachIndexed { idx, model ->
-                            val isSelected = model == activeModel
-                            val rowBg by animateColorAsState(
-                                targetValue = if (isSelected) accents.primary.copy(alpha = 0.16f) else Color.Transparent,
-                                animationSpec = tween(180),
-                                label = "model_row_bg"
-                            )
+                        orderedModels.forEachIndexed { index, modelId ->
+                            val spec = VortexDefaults.getModelSpec(modelId)
+                            val selected = modelId == state.activeModel
                             DropdownMenuItem(
                                 text = {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
                                             Text(
-                                                text = "#${idx + 1}",
-                                                color = if (isSelected) accents.primary else VortexPalette.TextMuted,
-                                                fontSize = 10.5.sp,
+                                                text = "${index + 1}.",
+                                                color = accents.primary,
+                                                fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.width(24.dp)
+                                                fontFamily = FontFamily.Monospace
                                             )
                                             Text(
-                                                text = model,
-                                                color = if (isSelected) VortexPalette.TextPrimary else VortexPalette.TextSecondary,
+                                                text = spec.displayName,
+                                                color = if (selected) accents.primary else Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                                 fontFamily = FontFamily.Monospace,
-                                                fontSize = 13.sp,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
                                             )
-                                        }
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            if (model == VortexDefaults.DEFAULT_MODEL) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(Color.White.copy(alpha = 0.1f))
+                                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                                            ) {
                                                 Text(
-                                                    text = "DEFAULT",
-                                                    color = accents.primary,
-                                                    fontSize = 9.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    modifier = Modifier.padding(end = 6.dp)
-                                                )
-                                            }
-                                            if (isSelected) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Check,
-                                                    contentDescription = null,
-                                                    tint = accents.primary,
-                                                    modifier = Modifier.size(16.dp)
+                                                    text = spec.tierTag,
+                                                    color = Color.White.copy(alpha = 0.8f),
+                                                    fontSize = 8.sp,
+                                                    fontWeight = FontWeight.Bold
                                                 )
                                             }
                                         }
+                                        Text(
+                                            text = spec.role + if (spec.apiModelId != spec.id) " → ${spec.apiModelId}" else "",
+                                            color = Color.White.copy(alpha = 0.58f),
+                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 },
-                                modifier = Modifier.background(rowBg),
+                                trailingIcon = if (selected) {
+                                    {
+                                        Icon(
+                                            Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = accents.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                } else null,
                                 onClick = {
-                                    onSelectActiveModel(model)
-                                    modelDropdownExpanded = false
+                                    onSelectModel(modelId)
+                                    engineMenuExpanded = false
                                 }
                             )
+                            if (index < orderedModels.lastIndex) {
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                            }
                         }
                     }
-                }
-
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                Spacer(Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(
-                            text = "Auto-Fallback (429 / 503 Skip)",
-                            color = VortexPalette.TextPrimary,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Auto-switches through the 6-model chain if rate-limited",
-                            color = VortexPalette.TextMuted,
-                            fontSize = 10.5.sp
-                        )
-                    }
-                    Switch(
-                        checked = state.fallbackEnabled,
-                        onCheckedChange = { onToggleFallback() },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color(0xFF060A14),
-                            checkedTrackColor = accents.primary,
-                            uncheckedThumbColor = VortexPalette.TextSecondary,
-                            uncheckedTrackColor = Color(0xFF1E2942)
-                        )
-                    )
                 }
             }
         }
@@ -401,192 +324,134 @@ fun BuildScreen(
             GlassCard {
                 Text(
                     text = "WORKSPACE",
-                    color = VortexPalette.TextPrimary,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     WorkspaceGroup.entries.forEach { group ->
-                        GlassPillButton(
+                        val selected = state.selectedMode.workspaceGroup == group
+                        SelectableChip(
                             text = group.label,
-                            selected = activeGroup == group,
+                            selected = selected,
                             onClick = { onSelectWorkspaceGroup(group) }
                         )
                     }
                 }
 
                 AnimatedVisibility(
-                    visible = activeGroup == WorkspaceGroup.APP_GAME,
-                    enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.96f),
-                    exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.96f)
+                    visible = state.selectedMode.workspaceGroup == WorkspaceGroup.APP_GAME,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
                 ) {
                     Column {
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GlassPillButton(
+                            SelectableChip(
                                 text = "Android App",
                                 selected = state.selectedMode == BuildMode.ANDROID_APP,
-                                onClick = { onSelectMode(BuildMode.ANDROID_APP) },
-                                modifier = Modifier.weight(1f)
+                                onClick = { onSelectMode(BuildMode.ANDROID_APP) }
                             )
-                            GlassPillButton(
+                            SelectableChip(
                                 text = "Godot 4 3D",
                                 selected = state.selectedMode == BuildMode.GODOT_GAME,
-                                onClick = { onSelectMode(BuildMode.GODOT_GAME) },
-                                modifier = Modifier.weight(1f)
+                                onClick = { onSelectMode(BuildMode.GODOT_GAME) }
                             )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = state.selectedMode == BuildMode.PLUGIN,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column {
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PluginPlatform.entries.forEach { platform ->
+                                SelectableChip(
+                                    text = platform.label,
+                                    selected = state.workspaceConfig.pluginPlatform == platform,
+                                    onClick = { onUpdatePluginPlatform(platform) }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Universal Mode (MC 1.16.5 – 26.x)",
+                                color = Color.White.copy(alpha = 0.8f),
+                                fontSize = 12.sp
+                            )
+                            Switch(
+                                checked = state.workspaceConfig.universalMode,
+                                onCheckedChange = onUpdateUniversalMode
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = state.selectedMode == BuildMode.MOD,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column {
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ModLoader.entries.forEach { loader ->
+                                SelectableChip(
+                                    text = loader.label,
+                                    selected = state.workspaceConfig.modLoader == loader,
+                                    onClick = { onUpdateModLoader(loader) }
+                                )
+                            }
                         }
                     }
                 }
 
                 AnimatedVisibility(
                     visible = state.selectedMode == BuildMode.PLUGIN || state.selectedMode == BuildMode.MOD,
-                    enter = fadeIn(tween(220)) + expandVertically(),
-                    exit = fadeOut(tween(160)) + shrinkVertically()
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
                 ) {
-                    val cfg = state.workspaceConfig
-                    val mcVersions = MinecraftJavaMapper.versionsForJava(cfg.selectedJavaRuntime)
                     Column {
-                        Spacer(Modifier.height(14.dp))
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                        Spacer(Modifier.height(12.dp))
-                        if (state.selectedMode == BuildMode.PLUGIN) {
-                            Text(
-                                text = "PLUGIN PLATFORM",
-                                color = VortexPalette.TextMuted,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                PluginPlatform.entries.forEach { platform ->
-                                    GlassPillButton(
-                                        text = platform.label,
-                                        selected = cfg.pluginPlatform == platform,
-                                        onClick = { onSelectPluginPlatform(platform) },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        } else {
-                            Text(
-                                text = "MOD LOADER",
-                                color = VortexPalette.TextMuted,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ModLoader.entries.forEach { loader ->
-                                    GlassPillButton(
-                                        text = loader.label,
-                                        selected = cfg.modLoader == loader,
-                                        onClick = { onSelectModLoader(loader) },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = "JAVA RUNTIME",
-                            color = VortexPalette.TextMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp
-                        )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             JavaRuntime.entries.forEach { rt ->
-                                GlassPillButton(
+                                SelectableChip(
                                     text = rt.label,
-                                    selected = cfg.selectedJavaRuntime == rt,
-                                    enabled = !cfg.universalMode,
-                                    onClick = { onSelectJavaRuntime(rt) },
-                                    modifier = Modifier.weight(1f)
+                                    selected = state.workspaceConfig.selectedJavaRuntime == rt,
+                                    onClick = { onUpdateJavaRuntime(rt) }
                                 )
                             }
                         }
-
-                        if (!cfg.universalMode) {
-                            Spacer(Modifier.height(10.dp))
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                mcVersions.forEach { ver ->
-                                    GlassPillButton(
-                                        text = ver,
-                                        selected = cfg.minecraftVersion == ver,
-                                        onClick = { onSelectMinecraftVersion(ver) }
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AllInclusive,
-                                    contentDescription = null,
-                                    tint = accents.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Column {
-                                    Text(
-                                        text = "Universal Multi-Version Mode",
-                                        color = VortexPalette.TextPrimary,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = "1.16.5 – 26.x bytecode compatibility",
-                                        color = VortexPalette.TextMuted,
-                                        fontSize = 10.sp
-                                    )
-                                }
-                            }
-                            Switch(
-                                checked = cfg.universalMode,
-                                onCheckedChange = { onToggleUniversalMode() },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color(0xFF060A14),
-                                    checkedTrackColor = accents.primary
-                                )
-                            )
-                        }
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = state.selectedMode == BuildMode.SCRIPT,
-                    enter = fadeIn(tween(220)) + expandVertically(),
-                    exit = fadeOut(tween(160)) + shrinkVertically()
-                ) {
-                    Column {
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ScriptRuntime.entries.forEach { runtime ->
-                                GlassPillButton(
-                                    text = runtime.label,
-                                    icon = Icons.Rounded.Code,
-                                    selected = state.workspaceConfig.scriptRuntime == runtime,
-                                    onClick = { onSelectScriptRuntime(runtime) },
-                                    modifier = Modifier.weight(1f)
+                            state.workspaceConfig.selectedJavaRuntime.minecraftVersions.forEach { ver ->
+                                SelectableChip(
+                                    text = ver,
+                                    selected = state.workspaceConfig.minecraftVersion == ver,
+                                    onClick = { onUpdateMinecraftVersion(ver) }
                                 )
                             }
                         }
@@ -595,53 +460,68 @@ fun BuildScreen(
 
                 AnimatedVisibility(
                     visible = state.selectedMode == BuildMode.GODOT_GAME,
-                    enter = fadeIn(tween(220)) + expandVertically(),
-                    exit = fadeOut(tween(160)) + shrinkVertically()
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
                 ) {
-                    val cfg = state.workspaceConfig
                     Column {
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = "GAME PRESET",
-                            color = VortexPalette.TextMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp
-                        )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(10.dp))
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             GodotGamePreset.entries.forEach { preset ->
-                                GlassPillButton(
+                                SelectableChip(
                                     text = preset.label,
-                                    selected = cfg.godotPreset == preset,
-                                    onClick = { onSelectGodotPreset(preset) }
+                                    selected = state.workspaceConfig.godotGamePreset == preset,
+                                    onClick = { onUpdateGodotGamePreset(preset) }
                                 )
                             }
                         }
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GodotGraphicsTier.entries.forEach { tier ->
-                                GlassPillButton(
-                                    text = tier.label,
-                                    selected = cfg.godotGraphicsTier == tier,
-                                    onClick = { onSelectGodotGraphicsTier(tier) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(8.dp))
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            GodotRealismPreset.entries.forEach { realism ->
-                                GlassPillButton(
-                                    text = realism.label,
-                                    selected = realism in cfg.godotRealismPresets,
-                                    onClick = { onToggleGodotRealismPreset(realism) }
+                            GodotGraphicsTier.entries.forEach { tier ->
+                                SelectableChip(
+                                    text = tier.label,
+                                    selected = state.workspaceConfig.godotGraphicsTier == tier,
+                                    onClick = { onUpdateGodotGraphicsTier(tier) }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            GodotRealismPreset.entries.forEach { style ->
+                                SelectableChip(
+                                    text = style.label,
+                                    selected = state.workspaceConfig.godotRealismPreset == style,
+                                    onClick = { onUpdateGodotRealismPreset(style) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = state.selectedMode == BuildMode.SCRIPT,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column {
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ScriptRuntime.entries.forEach { rt ->
+                                SelectableChip(
+                                    text = rt.label,
+                                    selected = state.workspaceConfig.scriptRuntime == rt,
+                                    onClick = { onUpdateScriptRuntime(rt) }
                                 )
                             }
                         }
@@ -653,80 +533,87 @@ fun BuildScreen(
         item {
             GlassCard {
                 Text(
-                    text = "PROJECT BLUEPRINT",
-                    color = VortexPalette.TextPrimary,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    text = "PROJECT & PROMPT",
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp
                 )
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = state.repoNameInput,
-                    onValueChange = onRepoNameChange,
-                    label = { Text("Project / Repo Name", fontSize = 12.sp) },
-                    placeholder = { Text("e.g. CyberDash", fontSize = 12.sp) },
+                    onValueChange = onUpdateRepoName,
+                    label = { Text("Repository / Project Name") },
+                    placeholder = { Text("my-awesome-app") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = accents.primary,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
                         focusedLabelColor = accents.primary,
-                        unfocusedLabelColor = VortexPalette.TextMuted,
-                        focusedTextColor = VortexPalette.TextPrimary,
-                        unfocusedTextColor = VortexPalette.TextPrimary,
-                        cursorColor = accents.primary
-                    )
-                )
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = state.promptInput,
-                    onValueChange = onPromptChange,
-                    label = { Text("Build Prompt", fontSize = 12.sp) },
-                    placeholder = { Text(state.selectedMode.placeholderHint, fontSize = 12.sp) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 128.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = accents.primary,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
-                        focusedLabelColor = accents.primary,
-                        unfocusedLabelColor = VortexPalette.TextMuted,
-                        focusedTextColor = VortexPalette.TextPrimary,
-                        unfocusedTextColor = VortexPalette.TextPrimary,
+                        unfocusedLabelColor = Color.White.copy(alpha = 0.55f),
                         cursorColor = accents.primary
                     )
                 )
                 Spacer(Modifier.height(10.dp))
-                Row(
+                OutlinedTextField(
+                    value = state.promptInput,
+                    onValueChange = onUpdatePrompt,
+                    label = { Text("Describe what to build") },
+                    placeholder = { Text(state.selectedMode.placeholderHint) },
+                    minLines = 5,
+                    maxLines = 10,
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    GlassPillButton(
-                        text = "Insert Starter Prompt",
-                        icon = Icons.Rounded.AutoAwesome,
-                        onClick = onApplyStarterPrompt
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accents.primary,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedLabelColor = accents.primary,
+                        unfocusedLabelColor = Color.White.copy(alpha = 0.55f),
+                        cursorColor = accents.primary
                     )
-                    Text(
-                        text = state.selectedMode.targetTag,
-                        color = VortexPalette.TextMuted,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
+                )
+                Spacer(Modifier.height(12.dp))
+                VortexGradientButton(
+                    text = if (state.isBuilding) "Generating via ${state.activeModel}..." else "BUILD WITH OPENROUTER",
+                    onClick = onStartBuild,
+                    enabled = !state.isBuilding,
+                    isLoading = state.isBuilding,
+                    icon = if (state.isBuilding) Icons.Rounded.AutoAwesome else Icons.Rounded.RocketLaunch
+                )
             }
         }
+    }
+}
 
-        item {
-            VortexGradientButton(
-                text = if (state.isBuilding) "BUILDING..." else "LAUNCH BUILD",
-                icon = Icons.Rounded.RocketLaunch,
-                isLoading = state.isBuilding,
-                enabled = !state.isBuilding,
-                onClick = onStartBuild
+@Composable
+private fun SelectableChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val accents = LocalVortexAccents.current
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(if (selected) accents.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+            .border(
+                width = 1.dp,
+                color = if (selected) accents.primary else Color.White.copy(alpha = 0.14f),
+                shape = shape
             )
-        }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = text,
+            color = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+        )
     }
 }
