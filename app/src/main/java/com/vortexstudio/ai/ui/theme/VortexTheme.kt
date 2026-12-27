@@ -39,7 +39,13 @@ data class VortexAccents(
         )
     ),
     val buttonBrush: Brush = Brush.horizontalGradient(listOf(VortexPalette.Cyan, VortexPalette.Violet)),
-    val gradientBrush: Brush = Brush.horizontalGradient(listOf(VortexPalette.Cyan, VortexPalette.Violet))
+    val gradientBrush: Brush = Brush.horizontalGradient(listOf(VortexPalette.Cyan, VortexPalette.Violet)),
+    val softGlowBrush: Brush = Brush.linearGradient(
+        listOf(
+            VortexPalette.Cyan.copy(alpha = 0.22f),
+            VortexPalette.Violet.copy(alpha = 0.16f)
+        )
+    )
 )
 
 val LocalVortexAccents = staticCompositionLocalOf { VortexAccents() }
@@ -96,7 +102,13 @@ fun VortexTheme(
                 )
             ),
             buttonBrush = Brush.horizontalGradient(listOf(primary, secondary)),
-            gradientBrush = Brush.horizontalGradient(listOf(primary, secondary))
+            gradientBrush = Brush.horizontalGradient(listOf(primary, secondary)),
+            softGlowBrush = Brush.linearGradient(
+                listOf(
+                    primary.copy(alpha = 0.22f),
+                    secondary.copy(alpha = 0.16f)
+                )
+            )
         )
     }
     val colorScheme = remember(primary, secondary) {
@@ -106,11 +118,13 @@ fun VortexTheme(
             background = VortexPalette.VoidBg,
             surface = VortexPalette.SurfaceDark,
             surfaceVariant = VortexPalette.CardDark,
-            onPrimary = Color(0xFF041018),
+            onPrimary = Color.White,
             onSecondary = Color.White,
             onBackground = VortexPalette.TextPrimary,
             onSurface = VortexPalette.TextPrimary,
-            error = VortexPalette.Error
+            onSurfaceVariant = VortexPalette.TextSecondary,
+            error = VortexPalette.Error,
+            onError = Color.White
         )
     }
 
