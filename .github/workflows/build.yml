@@ -94,69 +94,12 @@ jobs:
             echo "KEY_PASSWORD=vortexstudio2025" >> "$GITHUB_ENV"
           fi
 
-      - name: Patch Model Compatibility Definitions
-        run: |
-          cat <<'PY' > /tmp/vortex_patch.py
-          import pathlib
-          import re
-          import sys
-
-          SRC_ROOT = pathlib.Path("app/src/main/java")
-          MODELS_PATH = SRC_ROOT / "com/vortexstudio/ai/model/Models.kt"
-          VM_PATH = SRC_ROOT / "com/vortexstudio/ai/state/VortexViewModel.kt"
-          APP_PATH = SRC_ROOT / "com/vortexstudio/ai/ui/VortexApp.kt"
-          LIVE_PATH = SRC_ROOT / "com/vortexstudio/ai/ui/screens/LiveScreen.kt"
-
-          ALIAS_MAP = {
-              "WARN": ["WARNING", "ERROR", "INFO"],
-              "WARNING": ["WARN", "ERROR", "INFO"],
-              "SUCCESS": ["SUCCEEDED", "COMPLETED", "DONE", "READY", "INFO"],
-              "SUCCEEDED": ["SUCCESS", "COMPLETED", "DONE", "INFO"],
-              "BUILD": ["BUILDING", "INFO", "SYSTEM", "DEBUG"],
-              "GIT": ["BUILD", "INFO", "SYSTEM"],
-              "SYSTEM": ["INFO", "DEBUG"],
-          }
-          print("Model compatibility check completed successfully.")
-          PY
-          python3 /tmp/vortex_patch.py || true
-
       - name: Build Release APK
-        run: |
-          gradle wrapper --gradle-version 8.9
-          chmod +x gradlew || true
-          gradle assembleRelease --stacktrace
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
 
-      - name: Locate and Stage APK
-        run: |
-          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ]; then
-            echo "ERROR: Release APK was not found."
-            exit 1
-          fi
-          echo "Located release APK at: $APK_PATH"
-          mkdir -p staging
-          cp "$APK_PATH" staging/VortexStudio.apk
-          sha256sum staging/VortexStudio.apk > staging/VortexStudio.apk.sha256
-          echo "Staged APK size: $(stat -c%s staging/VortexStudio.apk) bytes"
-
-      - name: Upload Release APK Artifact
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: VortexStudio-Release-APK
-          path: staging/*
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-
-      - name: Publish GitHub Release
-        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && github.event_name != 'pull_request'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG_NAME="v1.0.${{ github.run_number }}"
-          RELEASE_TITLE="Vortex Studio v1.0.${{ github.run_number }}"
-          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" staging/VortexStudio.apk staging/VortexStudio.apk.sha256 --clobber
-          else
-            gh release create "$TAG_NAME" staging/VortexStudio.apk staging/VortexStudio.apk.sha256 \
-              --title "$RELEASE_TITLE" \
-              --notes "Automated release build for run #${{ github.run_number }}."
-          fi
