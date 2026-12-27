@@ -96,7 +96,7 @@ class VortexPreferences(context: Context) {
                     add(
                         VortexProject(
                             id = obj.optString("id", UUID.randomUUID().toString()),
-                            repoName = obj.optString("repoName", "untitled-project"),
+                            repoName = obj.optString("repoName", "vortex-project"),
                             mode = mode,
                             prompt = obj.optString("prompt", ""),
                             status = status,
@@ -115,17 +115,18 @@ class VortexPreferences(context: Context) {
 
     fun saveProjects(projects: List<VortexProject>) {
         val arr = JSONArray()
-        projects.forEach { p ->
-            val obj = JSONObject()
-                .put("id", p.id)
-                .put("repoName", p.repoName)
-                .put("mode", p.mode.name)
-                .put("prompt", p.prompt)
-                .put("status", p.status.name)
-                .put("updatedAt", p.updatedAt)
-                .put("lastSummary", p.lastSummary)
-                .put("lastError", p.lastError)
-                .put("lastModel", p.lastModel)
+        projects.forEach { project ->
+            val obj = JSONObject().apply {
+                put("id", project.id)
+                put("repoName", project.repoName)
+                put("mode", project.mode.name)
+                put("prompt", project.prompt)
+                put("status", project.status.name)
+                put("updatedAt", project.updatedAt)
+                put("lastSummary", project.lastSummary)
+                put("lastError", project.lastError)
+                put("lastModel", project.lastModel)
+            }
             arr.put(obj)
         }
         prefs.edit()
@@ -138,50 +139,39 @@ class VortexPreferences(context: Context) {
         val now = System.currentTimeMillis()
         return listOf(
             VortexProject(
-                id = "seed-sky-enchants",
-                repoName = "sky-enchants-plugin",
+                id = "seed-vortex-plugin",
+                repoName = "vortex-skyblock-core",
                 mode = BuildMode.PLUGIN,
-                prompt = "Paper 1.21 custom enchantments plugin with GUI anvil combiner, particle trails, and YAML cooldown balancing.",
+                prompt = "Paper 1.21 Skyblock core with island levels, /is gui menu, and async SQLite persistence.",
                 status = BuildStatus.READY,
-                updatedAt = now - 3_600_000L * 4,
-                lastSummary = "Blueprint verified for Paper 1.21 (Java 21). Zero API conflicts detected.",
+                updatedAt = now - 3600_000L,
+                lastSummary = "Blueprint validated: 4 modules, Paper API 1.21.4, HikariCP + Gradle ShadowJar.",
                 lastModel = "gemini-2.5-flash"
             ),
             VortexProject(
-                id = "seed-neon-drift",
-                repoName = "neon-drift-mobile",
+                id = "seed-vortex-app",
+                repoName = "cyber-synth-mobile",
                 mode = BuildMode.APP_GAME,
-                prompt = "Lightweight 60fps arcade drift game built with Jetpack Compose Canvas, touch steering, score combos, and low-end GPU optimization.",
+                prompt = "Jetpack Compose cyberpunk synth sequencer with 16-step pad grid and low-latency audio.",
                 status = BuildStatus.DRAFT,
-                updatedAt = now - 3_600_000L * 18,
-                lastSummary = "Draft saved. Add your Gemini API key in Settings and launch a build plan.",
+                updatedAt = now - 7200_000L,
+                lastSummary = "Draft saved — ready for AI architecture generation.",
                 lastModel = "gemini-2.5-flash"
-            ),
-            VortexProject(
-                id = "seed-fabric-ore",
-                repoName = "vortex-ore-vision",
-                mode = BuildMode.MOD,
-                prompt = "Fabric 1.21.1 client utility mod adding balanced ore scanner pulses, keybind toggle, and minimal HUD overlay.",
-                status = BuildStatus.FAILED,
-                updatedAt = now - 3_600_000L * 32,
-                lastSummary = "Previous build stopped on missing API credentials.",
-                lastError = "AUTH_MISSING: Configure Gemini API Key in Settings before running build generation.",
-                lastModel = "gemini-2.0-flash"
             )
         )
     }
 
     companion object {
-        private const val PREFS_NAME = "vortex_studio_secure_prefs"
+        private const val PREFS_NAME = "vortex_studio_prefs"
         private const val KEY_GEMINI_API = "gemini_api_key"
         private const val KEY_GITHUB_TOKEN = "github_token"
         private const val KEY_ACTIVE_MODEL = "active_model"
         private const val KEY_FALLBACK_MODEL = "fallback_model"
         private const val KEY_FALLBACK_ENABLED = "fallback_enabled"
         private const val KEY_TIMEOUT_MODE = "timeout_mode"
-        private const val KEY_PRIMARY_HEX = "gradient_primary_hex"
-        private const val KEY_SECONDARY_HEX = "gradient_secondary_hex"
-        private const val KEY_PROJECTS_JSON = "projects_json"
+        private const val KEY_PRIMARY_HEX = "primary_hex"
+        private const val KEY_SECONDARY_HEX = "secondary_hex"
         private const val KEY_PROJECTS_INITIALIZED = "projects_initialized"
+        private const val KEY_PROJECTS_JSON = "projects_json"
     }
 }
