@@ -4,10 +4,18 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.vortexstudio.ai.model.BuildMode
 import com.vortexstudio.ai.model.BuildStatus
+import com.vortexstudio.ai.model.GodotGamePreset
+import com.vortexstudio.ai.model.GodotGraphicsTier
+import com.vortexstudio.ai.model.GodotRealismPreset
 import com.vortexstudio.ai.model.GradientThemeConfig
+import com.vortexstudio.ai.model.MinecraftJavaMapper
+import com.vortexstudio.ai.model.ModLoader
+import com.vortexstudio.ai.model.PluginPlatform
+import com.vortexstudio.ai.model.ScriptRuntime
 import com.vortexstudio.ai.model.TimeoutMode
 import com.vortexstudio.ai.model.VortexDefaults
 import com.vortexstudio.ai.model.VortexProject
+import com.vortexstudio.ai.model.WorkspaceBuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -113,37 +121,89 @@ class VortexPreferences(context: Context) {
             .apply()
     }
 
+    fun loadWorkspaceConfig(): WorkspaceBuildConfig {
+        val raw = prefs.getString(KEY_WORKSPACE_CONFIG, null) ?: return WorkspaceBuildConfig()
+        return try {
+            val obj = JSONObject(raw)
+            val platform = PluginPlatform.entries.firstOrNull { it.name == obj.optString("pluginPlatform") }
+                ?: PluginPlatform.PAPER
+            val loader = ModLoader.entries.firstOrNull { it.name == obj.optString("modLoader") }
+                ?: ModLoader.FABRIC
+            val mcVersion = obj.optString("minecraftVersion").takeIf {
+                it in MinecraftJavaMapper.supportedVersions
+            } ?: MinecraftJavaMapper.supportedVersions.first()
+            val runtime = ScriptRuntime.entries.firstOrNull { it.name == obj.optString("scriptRuntime") }
+                ?: ScriptRuntime.PYTHON
+            val preset = GodotGamePreset.entries.firstOrNull { it.name == obj.optString("godotPreset") }
+                ?: GodotGamePreset.CAR_RACING
+            val tier = GodotGraphicsTier.entries.firstOrNull { it.name == obj.optString("godotGraphicsTier") }
+                ?: GodotGraphicsTier.MEDIUM
+            val realismArr = obj.optJSONArray("godotRealismPresets")
+            val realism = if (realismArr != null) {
+                buildSet {
+                    for (i in 0 until realismArr.length()) {
+                        GodotRealismPreset.entries.firstOrNull { it.name == realismArr.optString(i) }?.let { add(it) }
+                    }
+                }
+            } else {
+                WorkspaceBuildConfig().godotRealismPresets
+            }
+            WorkspaceBuildConfig(
+                pluginPlatform = platform,
+                modLoader = loader,
+                minecraftVersion = mcVersion,
+                scriptRuntime = runtime,
+                godotPreset = preset,
+                godotGraphicsTier = tier,
+                godotRealismPresets = realism
+            )
+        } catch (_: Exception) {
+            WorkspaceBuildConfig()
+        }
+    }
+
+    fun saveWorkspaceConfig(config: WorkspaceBuildConfig) {
+        val obj = JSONObject().apply {
+            put("pluginPlatform", config.pluginPlatform.name)
+            put("modLoader", config.modLoader.name)
+            put("minecraftVersion", config.minecraftVersion)
+            put("scriptRuntime", config.scriptRuntime.name)
+            put("godotPreset", config.godotPreset.name)
+            put("godotGraphicsTier", config.godotGraphicsTier.name)
+            put("godotRealismPresets", JSONArray().apply {
+                config.godotRealismPresets.forEach { put(it.name) }
+            })
+        }
+        prefs.edit().putString(KEY_WORKSPACE_CONFIG, obj.toString()).apply()
+    }
+
     fun loadProjects(): List<VortexProject> {
         val initialized = prefs.getBoolean(KEY_PROJECTS_INITIALIZED, false)
         val raw = prefs.getString(KEY_PROJECTS_JSON, null)
         if (!initialized || raw.isNullOrBlank()) {
-            val seeds = defaultSeedProjects()
-            saveProjects(seeds)
-            prefs.edit().putBoolean(KEY_PROJECTS_INITIALIZED, true).apply()
-            return seeds
+            val defaults = defaultSeedProjects()
+            saveProjects(defaults)
+            return defaults
         }
         return try {
             val arr = JSONArray(raw)
             buildList(arr.length()) {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
-                    val mode = BuildMode.fromPersistedName(obj.optString("mode"))
-                    val status = BuildStatus.entries.firstOrNull { it.name == obj.optString("status") }
-                        ?: BuildStatus.DRAFT
-                    val sanitizedModel = VortexDefaults.sanitizeModel(obj.optString("lastModel"))
                     add(
                         VortexProject(
                             id = obj.optString("id", UUID.randomUUID().toString()),
                             repoName = obj.optString("repoName", "vortex-project"),
-                            mode = mode,
-                            prompt = obj.optString("prompt", ""),
-                            status = status,
+                            mode = BuildMode.fromPersistedName(obj.optString("mode")),
+                            prompt = obj.optString("prompt"),
+                            status = BuildStatus.entries.firstOrNull { it.name == obj.optString("status") }
+                                ?: BuildStatus.DRAFT,
                             updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
-                            lastSummary = obj.optString("lastSummary", ""),
-                            lastError = obj.optString("lastError", ""),
-                            lastModel = sanitizedModel,
-                            githubOwner = obj.optString("githubOwner", ""),
-                            apkLocalPath = obj.optString("apkLocalPath", "")
+                            lastSummary = obj.optString("lastSummary"),
+                            lastError = obj.optString("lastError"),
+                            lastModel = VortexDefaults.sanitizeModel(obj.optString("lastModel")),
+                            githubOwner = obj.optString("githubOwner"),
+                            apkLocalPath = obj.optString("apkLocalPath")
                         )
                     )
                 }
@@ -155,24 +215,24 @@ class VortexPreferences(context: Context) {
 
     fun saveProjects(projects: List<VortexProject>) {
         val arr = JSONArray()
-        projects.forEach { p ->
-            val obj = JSONObject()
-                .put("id", p.id)
-                .put("repoName", p.repoName)
-                .put("mode", p.mode.name)
-                .put("prompt", p.prompt)
-                .put("status", p.status.name)
-                .put("updatedAt", p.updatedAt)
-                .put("lastSummary", p.lastSummary)
-                .put("lastError", p.lastError)
-                .put("lastModel", VortexDefaults.sanitizeModel(p.lastModel))
-                .put("githubOwner", p.githubOwner)
-                .put("apkLocalPath", p.apkLocalPath)
-            arr.put(obj)
+        projects.forEach { project ->
+            arr.put(JSONObject().apply {
+                put("id", project.id)
+                put("repoName", project.repoName)
+                put("mode", project.mode.name)
+                put("prompt", project.prompt)
+                put("status", project.status.name)
+                put("updatedAt", project.updatedAt)
+                put("lastSummary", project.lastSummary)
+                put("lastError", project.lastError)
+                put("lastModel", project.lastModel)
+                put("githubOwner", project.githubOwner)
+                put("apkLocalPath", project.apkLocalPath)
+            })
         }
         prefs.edit()
-            .putString(KEY_PROJECTS_JSON, arr.toString())
             .putBoolean(KEY_PROJECTS_INITIALIZED, true)
+            .putString(KEY_PROJECTS_JSON, arr.toString())
             .apply()
     }
 
@@ -180,24 +240,22 @@ class VortexPreferences(context: Context) {
         val now = System.currentTimeMillis()
         return listOf(
             VortexProject(
-                id = "seed-launcher-edition",
-                repoName = "vortex-my-edition",
-                mode = BuildMode.MY_EDITION,
-                prompt = "Custom launcher edition with persistent keystore signing, runtime hooks, and glassmorphic dashboard.",
+                id = "seed-godot-racer",
+                repoName = "NeonDrift3D",
+                mode = BuildMode.GODOT_GAME,
+                prompt = GodotGamePreset.CAR_RACING.starterPrompt,
                 status = BuildStatus.DRAFT,
                 updatedAt = now - 3_600_000L,
-                lastSummary = "Ready to build with 30-minute Launcher timeout",
-                lastModel = VortexDefaults.availableModels.first()
+                lastSummary = "Godot 4.3 Car Racing template ready"
             ),
             VortexProject(
                 id = "seed-paper-plugin",
-                repoName = "vortex-skyblock-core",
+                repoName = "VortexCorePlugin",
                 mode = BuildMode.PLUGIN,
-                prompt = "Paper 1.21 Skyblock core plugin with island upgrades, custom economy, and GUI menus.",
+                prompt = "Paper 1.21.4 survival economy & /vortex GUI menu plugin with YAML persistence.",
                 status = BuildStatus.DRAFT,
                 updatedAt = now - 7_200_000L,
-                lastSummary = "Configured for 10-minute standard build timeout",
-                lastModel = VortexDefaults.availableModels.first()
+                lastSummary = "Paper 1.21.4 (Java 21) template ready"
             )
         )
     }
@@ -213,9 +271,10 @@ class VortexPreferences(context: Context) {
         private const val KEY_AUTO_FIX_ENABLED = "auto_fix_enabled"
         private const val KEY_SFX_ENABLED = "sfx_enabled"
         private const val KEY_TIMEOUT_MODE = "timeout_mode"
-        private const val KEY_PRIMARY_HEX = "gradient_primary_hex"
-        private const val KEY_SECONDARY_HEX = "gradient_secondary_hex"
-        private const val KEY_PROJECTS_JSON = "projects_json"
+        private const val KEY_PRIMARY_HEX = "primary_hex"
+        private const val KEY_SECONDARY_HEX = "secondary_hex"
         private const val KEY_PROJECTS_INITIALIZED = "projects_initialized"
+        private const val KEY_PROJECTS_JSON = "projects_json"
+        private const val KEY_WORKSPACE_CONFIG = "workspace_config"
     }
 }
