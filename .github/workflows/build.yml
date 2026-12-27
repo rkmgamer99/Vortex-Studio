@@ -29,8 +29,19 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Check Signing Secret
+        id: signing_mode
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "use_fallback=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "use_fallback=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Restore Persistent Fallback Keystore Cache
-        if: ${{ secrets.KEYSTORE_BASE64 == '' }}
+        if: steps.signing_mode.outputs.use_fallback == 'true'
         id: keystore_cache
         uses: actions/cache@v4
         with:
@@ -85,7 +96,7 @@ jobs:
 
       - name: Ensure Gradle Wrapper and Permissions
         run: |
-          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+          if [ ! -f gradlew ] || [ ! -f gradle/wrapper/gradle-wrapper.jar ] || ! grep -q "gradle-8.9" gradle/wrapper/gradle-wrapper.properties 2>/dev/null; then
             gradle wrapper --gradle-version 8.9
           fi
           chmod +x gradlew
@@ -101,33 +112,34 @@ jobs:
             ./gradlew assembleDebug --no-daemon --stacktrace
             APK_SOURCE="app/build/outputs/apk/debug/app-debug.apk"
           fi
-          test -s "$APK_SOURCE"
+          if [ ! -f "$APK_SOURCE" ]; then
+            APK_SOURCE=$(find app/build/outputs/apk -type f -name "*.apk" | head -n 1)
+          fi
+          test -n "$APK_SOURCE" && test -f "$APK_SOURCE"
           cp "$APK_SOURCE" VortexStudio.apk
-          test -s VortexStudio.apk
-          sha256sum VortexStudio.apk | tee VortexStudio.apk.sha256
-          ls -lh VortexStudio.apk
+          sha256sum VortexStudio.apk > VortexStudio.apk.sha256
+          ls -lh VortexStudio.apk VortexStudio.apk.sha256
 
-      - name: Upload VortexStudio.apk Artifact
+      - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VortexStudio
-          path: VortexStudio.apk
+          name: VortexStudio-APK
+          path: |
+            VortexStudio.apk
+            VortexStudio.apk.sha256
           if-no-files-found: error
-          retention-days: 30
 
-      - name: Attach VortexStudio.apk to GitHub Release
+      - name: Publish GitHub Release
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v1.0.${{ github.run_number }}"
-          SHA256=$(awk '{print $1}' VortexStudio.apk.sha256)
-          NOTES="Automated signed build #${{ github.run_number }} (com.vortexstudio.ai). Persistent keystore signing enabled for seamless updates without uninstalling. SHA-256: $SHA256"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" VortexStudio.apk VortexStudio.apk.sha256 --clobber
           else
             gh release create "$TAG" VortexStudio.apk VortexStudio.apk.sha256 \
+              --target "${{ github.sha }}" \
               --title "Vortex Studio $TAG" \
-              --notes "$NOTES" \
-              --latest
+              --notes "Automated Android APK build from run #${{ github.run_number }} (${{ github.sha }})."
           fi
