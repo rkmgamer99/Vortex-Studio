@@ -14,8 +14,7 @@ import java.util.UUID
 
 class VortexPreferences(context: Context) {
 
-    private val prefs: SharedPreferences =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun getGeminiApiKey(): String = prefs.getString(KEY_GEMINI_API, "").orEmpty()
 
@@ -127,28 +126,26 @@ class VortexPreferences(context: Context) {
                 }
             }
         } catch (_: Exception) {
-            defaultSeedProjects()
+            emptyList()
         }
     }
 
     fun saveProjects(projects: List<VortexProject>) {
         val arr = JSONArray()
         projects.forEach { p ->
-            arr.put(
-                JSONObject().apply {
-                    put("id", p.id)
-                    put("repoName", p.repoName)
-                    put("mode", p.mode.name)
-                    put("prompt", p.prompt)
-                    put("status", p.status.name)
-                    put("updatedAt", p.updatedAt)
-                    put("lastSummary", p.lastSummary)
-                    put("lastError", p.lastError)
-                    put("lastModel", VortexDefaults.sanitizeModel(p.lastModel))
-                    put("githubOwner", p.githubOwner)
-                    put("apkLocalPath", p.apkLocalPath)
-                }
-            )
+            val obj = JSONObject()
+                .put("id", p.id)
+                .put("repoName", p.repoName)
+                .put("mode", p.mode.name)
+                .put("prompt", p.prompt)
+                .put("status", p.status.name)
+                .put("updatedAt", p.updatedAt)
+                .put("lastSummary", p.lastSummary)
+                .put("lastError", p.lastError)
+                .put("lastModel", VortexDefaults.sanitizeModel(p.lastModel))
+                .put("githubOwner", p.githubOwner)
+                .put("apkLocalPath", p.apkLocalPath)
+            arr.put(obj)
         }
         prefs.edit().putString(KEY_PROJECTS_JSON, arr.toString()).apply()
     }
@@ -157,34 +154,26 @@ class VortexPreferences(context: Context) {
         val now = System.currentTimeMillis()
         return listOf(
             VortexProject(
-                id = "seed-android-app",
-                repoName = "vortex-neon-companion",
+                id = "seed-vortex-studio",
+                repoName = "Vortex-Studio",
                 mode = BuildMode.ANDROID_APP,
-                prompt = "Glassmorphic Android companion app with persistent signing keystore and GitHub Release APK publishing.",
+                prompt = "Autonomous AI build studio Android app with Jetpack Compose glassmorphic UI, model auto-fallback, persistent signing keystore, and resumable APK downloads.",
                 status = BuildStatus.READY,
-                updatedAt = now - 3_600_000L,
-                lastSummary = "Persistent signing keystore & release pipeline configured.",
-                lastModel = VortexDefaults.availableModels.first()
+                updatedAt = now,
+                lastSummary = "Persistent signing keystore & dual artifact+release workflow configured.",
+                lastModel = VortexDefaults.availableModels.first(),
+                githubOwner = getGitHubOwner()
             ),
             VortexProject(
-                id = "seed-godot-game",
-                repoName = "orbit-drift-godot4",
+                id = "seed-godot-arena",
+                repoName = "neon-drift-godot4",
                 mode = BuildMode.GODOT_GAME,
-                prompt = "Godot 4 arcade orbital drift game with touch controls, particle trails, and signed Android export workflow.",
+                prompt = "Top-down neon drift arcade racer in Godot 4 with touch joystick, boost trails, procedural synth SFX, and signed Android APK export.",
                 status = BuildStatus.DRAFT,
-                updatedAt = now - 7_200_000L,
-                lastSummary = "Godot 4 export template ready with persistent keystore caching.",
-                lastModel = VortexDefaults.availableModels.first()
-            ),
-            VortexProject(
-                id = "seed-my-edition",
-                repoName = "vortex-launcher-edition",
-                mode = BuildMode.MY_EDITION,
-                prompt = "Custom Launcher Mode edition with 30-minute deep AI generation timeout and auto-fallback resilience.",
-                status = BuildStatus.DRAFT,
-                updatedAt = now - 10_800_000L,
-                lastSummary = "Configured for 1800s (30 min) deep Launcher Mode timeout.",
-                lastModel = VortexDefaults.availableModels.first()
+                updatedAt = now - 3600_000L,
+                lastSummary = "Template ready with persistent Godot 4 Android keystore workflow.",
+                lastModel = VortexDefaults.availableModels.first(),
+                githubOwner = getGitHubOwner()
             )
         )
     }
