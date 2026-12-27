@@ -115,29 +115,20 @@ fun VortexLogo(
             )
 
             drawArc(
-                color = Color.White.copy(alpha = 0.92f),
-                startAngle = 78f,
-                sweepAngle = 112f,
+                color = Color.White.copy(alpha = 0.88f),
+                startAngle = 95f,
+                sweepAngle = 175f,
                 useCenter = false,
                 topLeft = Offset(center.x - innerR, center.y - innerR),
                 size = Size(innerR * 2f, innerR * 2f),
                 style = strokeInner
-            )
-            drawArc(
-                color = primary.copy(alpha = 0.95f),
-                startAngle = 258f,
-                sweepAngle = 112f,
-                useCenter = false,
-                topLeft = Offset(center.x - innerR, center.y - innerR),
-                size = Size(innerR * 2f, innerR * 2f),
-                style = strokeInner
-            )
-
-            drawCircle(
-                color = Color.White,
-                radius = minDim * 0.06f,
-                center = center
             )
         }
+
+        drawCircle(
+            color = primary,
+            radius = minDim * 0.055f,
+            center = center
+        )
     }
 }
