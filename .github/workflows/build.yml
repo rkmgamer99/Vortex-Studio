@@ -113,33 +113,16 @@ jobs:
             APK_SOURCE="app/build/outputs/apk/debug/app-debug.apk"
           fi
           if [ ! -f "$APK_SOURCE" ]; then
-            APK_SOURCE=$(find app/build/outputs/apk -type f -name "*.apk" | head -n 1)
+            echo "Error: APK file was not produced at $APK_SOURCE"
+            exit 1
           fi
-          test -n "$APK_SOURCE" && test -f "$APK_SOURCE"
-          cp "$APK_SOURCE" VortexStudio.apk
-          sha256sum VortexStudio.apk > VortexStudio.apk.sha256
-          ls -lh VortexStudio.apk VortexStudio.apk.sha256
+          mkdir -p artifacts
+          cp "$APK_SOURCE" artifacts/VortexStudio.apk
+          sha256sum artifacts/VortexStudio.apk > artifacts/VortexStudio.apk.sha256
 
-      - name: Upload Build Artifact
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: VortexStudio-APK
-          path: |
-            VortexStudio.apk
-            VortexStudio.apk.sha256
+          path: artifacts/
           if-no-files-found: error
-
-      - name: Publish GitHub Release
-        if: github.event_name != 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="v1.0.${{ github.run_number }}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" VortexStudio.apk VortexStudio.apk.sha256 --clobber
-          else
-            gh release create "$TAG" VortexStudio.apk VortexStudio.apk.sha256 \
-              --target "${{ github.sha }}" \
-              --title "Vortex Studio $TAG" \
-              --notes "Automated Android APK build from run #${{ github.run_number }} (${{ github.sha }})."
-          fi
