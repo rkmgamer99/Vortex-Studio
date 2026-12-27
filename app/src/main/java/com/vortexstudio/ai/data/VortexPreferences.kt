@@ -35,7 +35,7 @@ class VortexPreferences(context: Context) {
     }
 
     fun getActiveModel(): String {
-        val stored = prefs.getString(KEY_ACTIVE_MODEL, VortexDefaults.availableModels.first())
+        val stored = prefs.getString(KEY_ACTIVE_MODEL, getModelPriorityOrder().first())
         val sanitized = VortexDefaults.sanitizeModel(stored)
         if (sanitized != stored) {
             setActiveModel(sanitized)
@@ -45,6 +45,29 @@ class VortexPreferences(context: Context) {
 
     fun setActiveModel(model: String) {
         prefs.edit().putString(KEY_ACTIVE_MODEL, VortexDefaults.sanitizeModel(model)).apply()
+    }
+
+    fun getModelPriorityOrder(): List<String> {
+        val raw = prefs.getString(KEY_MODEL_PRIORITY_ORDER, null)
+        if (raw.isNullOrBlank()) return VortexDefaults.availableModels
+        return try {
+            val arr = JSONArray(raw)
+            val parsed = buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    add(arr.optString(i))
+                }
+            }
+            VortexDefaults.sanitizeModelOrder(parsed)
+        } catch (_: Exception) {
+            VortexDefaults.availableModels
+        }
+    }
+
+    fun setModelPriorityOrder(order: List<String>) {
+        val sanitized = VortexDefaults.sanitizeModelOrder(order)
+        val arr = JSONArray()
+        sanitized.forEach { arr.put(it) }
+        prefs.edit().putString(KEY_MODEL_PRIORITY_ORDER, arr.toString()).apply()
     }
 
     fun isFallbackEnabled(): Boolean = prefs.getBoolean(KEY_FALLBACK_ENABLED, true)
@@ -147,33 +170,34 @@ class VortexPreferences(context: Context) {
                 .put("apkLocalPath", p.apkLocalPath)
             arr.put(obj)
         }
-        prefs.edit().putString(KEY_PROJECTS_JSON, arr.toString()).apply()
+        prefs.edit()
+            .putString(KEY_PROJECTS_JSON, arr.toString())
+            .putBoolean(KEY_PROJECTS_INITIALIZED, true)
+            .apply()
     }
 
     private fun defaultSeedProjects(): List<VortexProject> {
         val now = System.currentTimeMillis()
         return listOf(
             VortexProject(
-                id = "seed-vortex-studio",
-                repoName = "Vortex-Studio",
-                mode = BuildMode.ANDROID_APP,
-                prompt = "Autonomous AI build studio Android app with Jetpack Compose glassmorphic UI, model auto-fallback, persistent signing keystore, and resumable APK downloads.",
-                status = BuildStatus.READY,
-                updatedAt = now,
-                lastSummary = "Persistent signing keystore & dual artifact+release workflow configured.",
-                lastModel = VortexDefaults.availableModels.first(),
-                githubOwner = getGitHubOwner()
+                id = "seed-launcher-edition",
+                repoName = "vortex-my-edition",
+                mode = BuildMode.MY_EDITION,
+                prompt = "Custom launcher edition with persistent keystore signing, runtime hooks, and glassmorphic dashboard.",
+                status = BuildStatus.DRAFT,
+                updatedAt = now - 3_600_000L,
+                lastSummary = "Ready to build with 30-minute Launcher timeout",
+                lastModel = VortexDefaults.availableModels.first()
             ),
             VortexProject(
-                id = "seed-godot-arena",
-                repoName = "neon-drift-godot4",
-                mode = BuildMode.GODOT_GAME,
-                prompt = "Top-down neon drift arcade racer in Godot 4 with touch joystick, boost trails, procedural synth SFX, and signed Android APK export.",
+                id = "seed-paper-plugin",
+                repoName = "vortex-skyblock-core",
+                mode = BuildMode.PLUGIN,
+                prompt = "Paper 1.21 Skyblock core plugin with island upgrades, custom economy, and GUI menus.",
                 status = BuildStatus.DRAFT,
-                updatedAt = now - 3600_000L,
-                lastSummary = "Template ready with persistent Godot 4 Android keystore workflow.",
-                lastModel = VortexDefaults.availableModels.first(),
-                githubOwner = getGitHubOwner()
+                updatedAt = now - 7_200_000L,
+                lastSummary = "Configured for 10-minute standard build timeout",
+                lastModel = VortexDefaults.availableModels.first()
             )
         )
     }
@@ -184,6 +208,7 @@ class VortexPreferences(context: Context) {
         private const val KEY_GITHUB_TOKEN = "github_token"
         private const val KEY_GITHUB_OWNER = "github_owner"
         private const val KEY_ACTIVE_MODEL = "active_model"
+        private const val KEY_MODEL_PRIORITY_ORDER = "model_priority_order"
         private const val KEY_FALLBACK_ENABLED = "fallback_enabled"
         private const val KEY_AUTO_FIX_ENABLED = "auto_fix_enabled"
         private const val KEY_SFX_ENABLED = "sfx_enabled"
