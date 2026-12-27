@@ -109,161 +109,86 @@ fun VortexGradientButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed && enabled && !isLoading) 0.965f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "gradient_btn_scale"
+        targetValue = if (isPressed && enabled && !isLoading) 0.97f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "vortex_btn_scale"
     )
-    val borderAlpha by animateFloatAsState(
-        targetValue = if (enabled) (if (isPressed) 0.45f else 0.28f) else 0.08f,
-        animationSpec = tween(160),
-        label = "gradient_btn_border"
+    val contentColor by animateColorAsState(
+        targetValue = if (enabled || isLoading) Color.White else VortexPalette.TextMuted,
+        animationSpec = tween(durationMillis = 180),
+        label = "vortex_btn_content"
     )
+
+    val backgroundBrush = if (enabled || isLoading) {
+        accents.buttonBrush
+    } else {
+        Brush.horizontalGradient(
+            listOf(
+                VortexPalette.CardDark,
+                Color(0xFF1A2238)
+            )
+        )
+    }
+
+    val borderBrush = if (enabled || isLoading) {
+        Brush.horizontalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.28f),
+                Color.White.copy(alpha = 0.12f)
+            )
+        )
+    } else {
+        accents.softGlowBrush
+    }
 
     Box(
         modifier = modifier
-            .fillMaxWidth()
             .height(50.dp)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
             }
             .clip(shape)
-            .background(
-                brush = if (enabled) accents.gradientBrush else Brush.linearGradient(
-                    listOf(Color(0xFF283046), Color(0xFF21283B))
-                )
-            )
-            .border(
-                width = 1.dp,
-                color = Color.White.copy(alpha = borderAlpha),
-                shape = shape
-            )
+            .background(backgroundBrush)
+            .border(width = 1.dp, brush = borderBrush, shape = shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 enabled = enabled && !isLoading,
                 onClick = onClick
-            ),
+            )
+            .padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 14.dp)
+            horizontalArrangement = Arrangement.Center
         ) {
             if (isLoading) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = Color(0xFF060A14)
+                    color = contentColor,
+                    strokeWidth = 2.dp
                 )
-                Spacer(Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(10.dp))
             } else if (icon != null) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = Color(0xFF060A14),
-                    modifier = Modifier.size(19.dp)
+                    tint = contentColor,
+                    modifier = Modifier.size(18.dp)
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(8.dp))
             }
             Text(
                 text = text,
-                color = if (enabled) Color(0xFF060A14) else VortexPalette.TextMuted,
+                color = contentColor,
                 fontSize = 14.sp,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.3.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-    }
-}
-
-@Composable
-fun GlassPillButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    selected: Boolean = false,
-    enabled: Boolean = true,
-    icon: ImageVector? = null
-) {
-    val accents = LocalVortexAccents.current
-    val shape = RoundedCornerShape(12.dp)
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.94f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "pill_btn_scale"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = when {
-            !enabled -> VortexPalette.TextMuted
-            selected -> VortexPalette.TextPrimary
-            else -> VortexPalette.TextSecondary
-        },
-        animationSpec = tween(220),
-        label = "pill_text_color"
-    )
-    val borderBrush = if (selected) {
-        accents.borderBrush
-    } else {
-        Brush.linearGradient(
-            listOf(
-                Color.White.copy(alpha = 0.14f),
-                Color.White.copy(alpha = 0.08f)
-            )
-        )
-    }
-    val bgBrush = if (selected) {
-        accents.softGlowBrush
-    } else {
-        Brush.horizontalGradient(listOf(Color(0x88141D35), Color(0x880E1528)))
-    }
-
-    Row(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .clip(shape)
-            .background(bgBrush)
-            .border(width = if (selected) 1.1.dp else 0.9.dp, brush = borderBrush, shape = shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                enabled = enabled,
-                onClick = onClick
-            )
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) accents.primary else contentColor,
-                modifier = Modifier.size(15.dp)
-            )
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(
-            text = text,
-            color = contentColor,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
