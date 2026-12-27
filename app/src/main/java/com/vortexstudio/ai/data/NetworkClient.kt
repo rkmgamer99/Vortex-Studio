@@ -104,7 +104,7 @@ class NetworkClient {
         }
     }
 
-    suspend fun verifyGeminiKey(apiKey: String, timeoutSeconds: Long): PingResult =
+    suspend fun verifyGeminiKey(apiKey: String, timeoutSeconds: Long = 20L): PingResult =
         withContext(Dispatchers.IO) {
             val start = System.currentTimeMillis()
             val url = "https://generativelanguage.googleapis.com/v1beta/models?key=$apiKey"
@@ -112,70 +112,71 @@ class NetworkClient {
             return@withContext try {
                 clientForTimeout(timeoutSeconds).newCall(request).execute().use { response ->
                     val latency = System.currentTimeMillis() - start
+                    val rawBody = response.body?.string().orEmpty()
                     if (response.isSuccessful) {
-                        val raw = response.body?.string().orEmpty()
-                        val count = try {
-                            JSONObject(raw).optJSONArray("models")?.length() ?: 0
-                        } catch (_: Exception) {
-                            0
-                        }
-                        PingResult(true, response.code, "Gemini API reachable ($count models)", latency)
+                        PingResult(true, response.code, "Gemini API reachable & key authorized", latency)
                     } else {
-                        val msg = extractErrorMessage(response.body?.string().orEmpty())
-                            .ifBlank { "HTTP ${response.code}" }
-                        PingResult(false, response.code, msg, latency)
+                        val err = extractErrorMessage(rawBody).ifBlank { "HTTP ${response.code}" }
+                        PingResult(false, response.code, err, latency)
                     }
                 }
+            } catch (e: IOException) {
+                PingResult(false, -1, e.message ?: "Network I/O error", System.currentTimeMillis() - start)
             } catch (e: Exception) {
-                PingResult(false, -1, e.message ?: "Connection failed", System.currentTimeMillis() - start)
+                PingResult(false, -2, e.message ?: "Client error", System.currentTimeMillis() - start)
             }
         }
 
-    suspend fun verifyGitHubToken(token: String, timeoutSeconds: Long): PingResult =
+    suspend fun verifyGitHubToken(token: String, timeoutSeconds: Long = 20L): PingResult =
         withContext(Dispatchers.IO) {
             val start = System.currentTimeMillis()
             val request = Request.Builder()
                 .url("https://api.github.com/user")
-                .addHeader("Authorization", "Bearer $token")
-                .addHeader("Accept", "application/vnd.github+json")
-                .addHeader("User-Agent", "VortexStudio-Android")
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "Vortex-Studio-Android")
                 .get()
                 .build()
             return@withContext try {
                 clientForTimeout(timeoutSeconds).newCall(request).execute().use { response ->
                     val latency = System.currentTimeMillis() - start
+                    val rawBody = response.body?.string().orEmpty()
                     if (response.isSuccessful) {
-                        val raw = response.body?.string().orEmpty()
                         val login = try {
-                            JSONObject(raw).optString("login", "authenticated")
+                            JSONObject(rawBody).optString("login", "authenticated")
                         } catch (_: Exception) {
                             "authenticated"
                         }
-                        PingResult(true, response.code, "GitHub connected as @$login", latency)
+                        PingResult(true, response.code, "Authenticated as @$login", latency)
                     } else {
-                        val msg = extractErrorMessage(response.body?.string().orEmpty())
-                            .ifBlank { "HTTP ${response.code}" }
-                        PingResult(false, response.code, msg, latency)
+                        val err = try {
+                            JSONObject(rawBody).optString("message", "HTTP ${response.code}")
+                        } catch (_: Exception) {
+                            "HTTP ${response.code}"
+                        }
+                        PingResult(false, response.code, err, latency)
                     }
                 }
+            } catch (e: IOException) {
+                PingResult(false, -1, e.message ?: "Network I/O error", System.currentTimeMillis() - start)
             } catch (e: Exception) {
-                PingResult(false, -1, e.message ?: "GitHub check failed", System.currentTimeMillis() - start)
+                PingResult(false, -2, e.message ?: "Client error", System.currentTimeMillis() - start)
             }
         }
 
-    private fun extractGeminiText(raw: String): String {
+    private fun extractGeminiText(rawBody: String): String {
         return try {
-            val root = JSONObject(raw)
+            val root = JSONObject(rawBody)
             val candidates = root.optJSONArray("candidates") ?: return ""
-            val first = candidates.optJSONObject(0) ?: return ""
-            val content = first.optJSONObject("content") ?: return ""
+            if (candidates.length() == 0) return ""
+            val content = candidates.optJSONObject(0)?.optJSONObject("content") ?: return ""
             val parts = content.optJSONArray("parts") ?: return ""
             buildString {
                 for (i in 0 until parts.length()) {
-                    val piece = parts.optJSONObject(i)?.optString("text").orEmpty()
-                    if (piece.isNotBlank()) {
+                    val partText = parts.optJSONObject(i)?.optString("text", "").orEmpty()
+                    if (partText.isNotBlank()) {
                         if (isNotEmpty()) append("\n")
-                        append(piece)
+                        append(partText)
                     }
                 }
             }
@@ -184,15 +185,12 @@ class NetworkClient {
         }
     }
 
-    private fun extractErrorMessage(raw: String): String {
-        if (raw.isBlank()) return ""
+    private fun extractErrorMessage(rawBody: String): String {
         return try {
-            val root = JSONObject(raw)
-            val errObj = root.optJSONObject("error")
-            errObj?.optString("message")?.takeIf { it.isNotBlank() }
-                ?: root.optString("message").orEmpty()
+            val root = JSONObject(rawBody)
+            root.optJSONObject("error")?.optString("message", "").orEmpty()
         } catch (_: Exception) {
-            raw.take(140)
+            ""
         }
     }
 }
