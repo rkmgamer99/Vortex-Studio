@@ -29,7 +29,15 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Decode Fixed Signing Keystore
+      - name: Restore Persistent Fallback Keystore Cache
+        if: ${{ secrets.KEYSTORE_BASE64 == '' }}
+        id: keystore_cache
+        uses: actions/cache@v4
+        with:
+          path: .ci-signing/vortex-persistent.keystore
+          key: vortex-studio-persistent-keystore-v1
+
+      - name: Configure Persistent Signing Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -43,9 +51,31 @@ jobs:
             echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
-            echo "Fixed signing keystore decoded for seamless in-place updates."
+            echo "Using fixed secret signing keystore for seamless in-place APK updates."
           else
-            echo "KEYSTORE_BASE64 not set; building with default debug signing key."
+            mkdir -p "$GITHUB_WORKSPACE/.ci-signing"
+            KS_PATH="$GITHUB_WORKSPACE/.ci-signing/vortex-persistent.keystore"
+            if [ ! -f "$KS_PATH" ]; then
+              echo "Generating persistent CI signing keystore so updates install without uninstalling..."
+              keytool -genkeypair -v \
+                -keystore "$KS_PATH" \
+                -storetype PKCS12 \
+                -alias vortexstudio \
+                -storepass vortexstudio2025 \
+                -keypass vortexstudio2025 \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Vortex Studio, OU=AI Engine, O=VortexStudio, L=Cloud, S=CI, C=US"
+              echo "Tip: Store this keystore in KEYSTORE_BASE64 secret for permanent cross-account signing."
+            else
+              echo "Restored persistent CI signing keystore from cache."
+            fi
+            test -s "$KS_PATH"
+            echo "KEYSTORE_FILE=$KS_PATH" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=vortexstudio2025" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=vortexstudio" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=vortexstudio2025" >> "$GITHUB_ENV"
           fi
 
       - name: Ensure Gradle Wrapper and Permissions
@@ -58,7 +88,7 @@ jobs:
       - name: Build Android APK (com.vortexstudio.ai)
         run: |
           if [ -n "$KEYSTORE_FILE" ] && [ -f "$KEYSTORE_FILE" ]; then
-            echo "Running assembleRelease with fixed keystore..."
+            echo "Running assembleRelease with persistent signing keystore..."
             ./gradlew assembleRelease --no-daemon --stacktrace
             APK_SOURCE="app/build/outputs/apk/release/app-release.apk"
           else
@@ -69,7 +99,7 @@ jobs:
           test -s "$APK_SOURCE"
           cp "$APK_SOURCE" VortexStudio.apk
           test -s VortexStudio.apk
-          sha256sum VortexStudio.apk
+          sha256sum VortexStudio.apk | tee VortexStudio.apk.sha256
           ls -lh VortexStudio.apk
 
       - name: Upload VortexStudio.apk Artifact
@@ -86,13 +116,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v1.0.${{ github.run_number }}"
-          NOTES="Automated build #${{ github.run_number }} for com.vortexstudio.ai (VortexStudio.apk)."
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" VortexStudio.apk --clobber
-          else
-            gh release create "$TAG" VortexStudio.apk \
-              --title "Vortex Studio $TAG" \
-              --notes "$NOTES" \
-              --target "${{ github.sha }}" \
-              --latest
-          fi
+          SHA256=$(awk '{print $1}' VortexStudio.apk.sha256)
+          NOTES="Automated signed build #${{ github.run_number }} for com.vortexstudio.ai (VortexStudio.apk). SHA-256: $SHA256"
+          for ATTEMPT in 1 2 3; do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" VortexStudio.apk VortexStudio.apk.sha256 --clobber && break
+            else
+              gh release create "$TAG" VortexStudio.apk VortexStudio.apk.sha256 \
+                --title "Vortex Studio $TAG" \
+                --notes "$NOTES" \
+                --target "${{ github.sha }}" \
+                --latest && break
+            fi
+            echo "Release publish attempt $ATTEMPT failed; retrying in 5s..."
+            sleep 5
+          done
+          gh release view "$TAG" --json tagName,assets --jq '{tagName, assets: [.assets[].name]}'
