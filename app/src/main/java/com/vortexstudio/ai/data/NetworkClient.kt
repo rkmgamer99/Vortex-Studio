@@ -115,7 +115,6 @@ class NetworkClient {
                 .header("User-Agent", "VortexStudio-Android")
                 .get()
                 .build()
-
             return@withContext try {
                 clientForPing(timeoutSeconds).newCall(request).execute().use { response ->
                     val latency = System.currentTimeMillis() - start
@@ -126,8 +125,13 @@ class NetworkClient {
                         } catch (_: Exception) {
                             null
                         }
-                        val msg = if (login != null) "Connected as @$login" else "GitHub token verified"
-                        PingResult(true, response.code, msg, latency, githubLogin = login)
+                        PingResult(
+                            ok = true,
+                            statusCode = response.code,
+                            message = if (login != null) "Connected as @$login" else "GitHub token verified",
+                            latencyMs = latency,
+                            githubLogin = login
+                        )
                     } else {
                         val errMsg = extractJsonError(raw).ifBlank { "HTTP ${response.code}" }
                         PingResult(false, response.code, errMsg, latency)
@@ -140,11 +144,11 @@ class NetworkClient {
             }
         }
 
-    private fun extractJsonError(raw: String): String {
+    private fun extractJsonError(rawJson: String): String {
         return try {
-            val root = JSONObject(raw)
-            val nested = root.optJSONObject("error")?.optString("message").orEmpty()
-            nested.ifBlank { root.optString("message") }
+            val obj = JSONObject(rawJson)
+            obj.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
+                ?: obj.optString("message").orEmpty()
         } catch (_: Exception) {
             ""
         }
